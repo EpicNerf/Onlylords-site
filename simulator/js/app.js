@@ -1,0 +1,519 @@
+/*!
+ * OnlyLords — app.js (UI). Depends on battle-engine.js and presets.js.
+ */
+(function () {
+  'use strict';
+  var E = window.OnlyLordsEngine, P = window.OnlyLordsPresets;
+  var STORE_KEY = 'onlylords.v1.state', CALIB_KEY = 'onlylords.v1.calibration';
+  var TYPES = E.TYPES, TIERS = E.TIERS, TN = E.TYPE_NAMES;
+  var SHORT = { inf: 'Inf', rng: 'Rng', cav: 'Cav', siege: 'Siege' };
+
+  // ---------- helpers ----------
+  function $(sel, el) { return (el || document).querySelector(sel); }
+  function $all(sel, el) { return Array.prototype.slice.call((el || document).querySelectorAll(sel)); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+  function fmt(n) { return Math.round(Number(n) || 0).toLocaleString('en-US'); }
+  function compact(n) { n = Number(n) || 0; var a = Math.abs(n); if (a >= 1e6) return (n / 1e6).toFixed(a >= 1e7 ? 1 : 2).replace(/\.?0+$/, '') + 'M'; if (a >= 1e3) return (n / 1e3).toFixed(a >= 1e5 ? 0 : 1).replace(/\.0$/, '') + 'k'; return String(Math.round(n)); }
+  function pct(n) { return (Number(n) || 0).toFixed(1) + '%'; }
+  // accepts "1.2m", "500k", "1,234", "367.01"
+  function parseNum(v) {
+    if (typeof v === 'number') return v;
+    var s = String(v || '').trim().toLowerCase().replace(/[, _]/g, '');
+    if (!s) return 0;
+    var mult = 1;
+    if (/[mk%]$/.test(s)) { var u = s.slice(-1); s = s.slice(0, -1); mult = u === 'm' ? 1e6 : u === 'k' ? 1e3 : 1; }
+    var n = parseFloat(s);
+    return isFinite(n) ? n * mult : 0;
+  }
+  function parseTime(v) {
+    var s = String(v || '').trim(); if (!s) return 0;
+    if (s.indexOf(':') >= 0) { return s.split(':').reduce(function (acc, p) { return acc * 60 + (parseFloat(p) || 0); }, 0); }
+    return parseFloat(s) || 0;
+  }
+  function getPath(o, path) { return path.split('.').reduce(function (a, k) { return a == null ? a : a[k]; }, o); }
+  function setPath(o, path, val) { var ks = path.split('.'); var last = ks.pop(); var t = ks.reduce(function (a, k) { if (a[k] == null || typeof a[k] !== 'object') a[k] = {}; return a[k]; }, o); t[last] = val; }
+  function toast(msg) { $all('.toast').forEach(function (x) { x.remove(); }); var t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(function () { t.remove(); }, 1800); }
+  function download(name, blob) { var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
+  function lsGet(k, d) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full or blocked */ } }
+
+  // ---------- state ----------
+  function defaultState() {
+    var cav = P.ARMY_PRESETS.filter(function (p) { return p.key === 'eric_cav_blast'; })[0];
+    var trap = P.ARMY_PRESETS.filter(function (p) { return p.key === 'inf_trap'; })[0];
+    return {
+      attacker: { troops: cav.build(), formation: cav.formation, stats: clone(P.STAT_PROFILES[cav.profile].stats), label: cav.name },
+      defender: { troops: trap.build(), formation: trap.formation, stats: clone(P.STAT_PROFILES[trap.profile].stats), label: trap.name, infirmaryCapacity: 800000, currentWounded: 0 },
+      params: clone(E.DEFAULT_PARAMS),
+      walk: { refTiles: '', refTime: '', refTroop: 'cav-5', marches: [{ label: 'Filler 1', tiles: '', time: '' }, { label: 'Filler 2', tiles: '', time: '' }] }
+    };
+  }
+  var state = lsGet(STORE_KEY, null);
+  if (!state || !state.attacker || !state.defender) state = defaultState();
+  state.params = E.mergeParams(state.params);
+  if (!state.walk) state.walk = defaultState().walk;
+  var saveTimer = null;
+  function save() { clearTimeout(saveTimer); saveTimer = setTimeout(function () { lsSet(STORE_KEY, state); }, 250); }
+  var lastInput = null, lastResult = null;
+
+  // ---------- tabs ----------
+  $all('.tab').forEach(function (b) {
+    b.addEventListener('click', function () {
+      $all('.tab').forEach(function (x) { x.classList.toggle('active', x === b); });
+      $all('.tabpane').forEach(function (p) { p.classList.toggle('active', p.id === 'tab-' + b.dataset.tab); });
+      if (b.dataset.tab === 'calib') renderCalib();
+      window.scrollTo(0, 0);
+    });
+  });
+
+  // ---------- side panel ----------
+  function formationOrder(fk) {
+    return E.FORMATIONS[fk].layers.map(function (layer, i) {
+      var names = layer.map(function (t) { return SHORT[t]; }).join(' + ');
+      return i === 0 ? '<b>' + names + '</b>' : names;
+    }).join(' → ');
+  }
+
+  function renderSide(side) {
+    var s = state[side], el = $('#side-' + side);
+    var isDef = side === 'defender';
+    var presetOpts = P.ARMY_PRESETS.map(function (p) { return '<option value="' + p.key + '">' + esc(p.name) + (p.side !== side ? ' (as ' + side + ')' : '') + '</option>'; });
+    presetOpts.sort(function (a, b) { var A = a.indexOf('(as ') >= 0, B = b.indexOf('(as ') >= 0; return A === B ? 0 : A ? 1 : -1; });
+    var h = '';
+    h += '<div class="sidehead"><h2>' + (isDef ? '🛡 Defender' : '🗡 Attacker / Rally') + '</h2><div class="total" data-total>0</div></div>';
+    h += '<label>Army preset<select data-act="preset"><option value="">— pick a preset —</option>' + presetOpts.join('') + '</select></label>';
+    h += '<div class="muted small" data-note>' + esc(s.label || '') + '</div>';
+    // quick fill
+    h += '<details class="sub"><summary>Quick fill (size · ratio · tiers)</summary>';
+    h += '<div class="grid2"><label>Size<select data-qf="size">' + P.SIZES.map(function (z) { return '<option value="' + z.n + '">' + z.label + '</option>'; }).join('') + '</select></label>';
+    h += '<label>Ratio (Inf:Rng:Cav)<select data-qf="comp">' + P.COMPOSITIONS.map(function (c) { return '<option value="' + c.key + '">' + c.label + '</option>'; }).join('') + '</select></label>';
+    h += '<label class="span2">Tier mix<select data-qf="mix">' + P.TIER_MIXES.map(function (m) { return '<option value="' + m.key + '">' + m.label + '</option>'; }).join('') + '</select></label></div>';
+    h += '<div class="row"><button class="btn sm" data-act="fill">Fill troops</button><button class="btn sm ghost" data-act="clear">Clear troops</button></div></details>';
+    // troops grid
+    h += '<h4 style="margin-top:10px">Troops (type × tier) <span class="muted small" style="text-transform:none">· type 1.2m / 500k</span></h4>';
+    h += '<table class="tgrid"><thead><tr><th class="ty"></th>' + TYPES.map(function (ty) { return '<th><span class="dot ' + ty + '"></span>' + SHORT[ty] + '</th>'; }).join('') + '</tr></thead><tbody>';
+    [5, 4, 3, 2, 1].forEach(function (ti) {
+      h += '<tr><th class="ty">T' + ti + '</th>';
+      TYPES.forEach(function (ty) { h += '<td><input inputmode="decimal" data-path="troops.' + ty + '.' + ti + '" value="' + (s.troops[ty][ti] || '') + '" placeholder="0" aria-label="' + TN[ty] + ' T' + ti + '"></td>'; });
+      h += '</tr>';
+    });
+    h += '<tr><th class="ty">Σ</th>' + TYPES.map(function (ty) { return '<td class="sum" data-sum="' + ty + '"></td>'; }).join('') + '</tr>';
+    h += '</tbody></table>';
+    // formation
+    h += '<h4 style="margin-top:10px">Formation</h4><div class="forms">';
+    E.FORMATION_KEYS.forEach(function (fk) {
+      var f = E.FORMATIONS[fk];
+      h += '<button class="form' + (s.formation === fk ? ' on' : '') + '" data-form="' + fk + '">' + esc(f.name) + '<small>front: ' + f.layers[0].map(function (t) { return SHORT[t]; }).join('+') + '</small></button>';
+    });
+    h += '</div><div class="order" data-order>Hit order (front → back): ' + formationOrder(s.formation) + '</div>';
+    // stats
+    h += '<details class="sub"' + (side === 'attacker' ? '' : '') + '><summary>Stats (%)</summary>';
+    h += '<label>Stat profile<select data-act="profile"><option value="">— load a profile —</option>' + Object.keys(P.STAT_PROFILES).map(function (k) { return '<option value="' + k + '">' + esc(P.STAT_PROFILES[k].name) + '</option>'; }).join('') + '</select></label>';
+    h += '<table class="sgrid"><thead><tr><th class="ty">Typed</th><th>ATK %</th><th>DEF %</th><th>HP %</th></tr></thead><tbody>';
+    TYPES.forEach(function (ty) {
+      h += '<tr><th class="ty"><span class="dot ' + ty + '"></span>' + SHORT[ty] + '</th>';
+      ['atk', 'def', 'hp'].forEach(function (k) { h += '<td><input inputmode="decimal" data-path="stats.typed.' + ty + '.' + k + '" value="' + (getPath(s, 'stats.typed.' + ty + '.' + k) || '') + '" placeholder="0"></td>'; });
+      h += '</tr>';
+    });
+    h += '<tr><th class="ty" title="Army stats add on top of every typed stat">Army</th>';
+    ['atk', 'def', 'hp'].forEach(function (k) { h += '<td><input inputmode="decimal" data-path="stats.army.' + k + '" value="' + (getPath(s, 'stats.army.' + k) || '') + '" placeholder="0"></td>'; });
+    h += '</tr></tbody></table>';
+    h += '<p class="muted small">Army % adds straight onto each typed % (e.g. 1370% Cav ATK + 409% Army ATK = 1779%). If your in-game stats screen already shows the total, leave Army at 0.</p>';
+    h += '<h4>Extra bonuses (toggle on to add to every type)</h4>';
+    ['skins', 'artifacts', 'familiars'].forEach(function (b) {
+      var bo = getPath(s, 'stats.bonuses.' + b) || {};
+      h += '<div class="bonus"><button class="btn sm tog' + (bo.on ? ' on' : '') + '" data-tog="' + b + '">' + (bo.on ? '✓ ' : '') + b.charAt(0).toUpperCase() + b.slice(1) + '</button>';
+      ['atk', 'def', 'hp'].forEach(function (k) { h += '<input inputmode="decimal" data-path="stats.bonuses.' + b + '.' + k + '" value="' + (bo[k] || '') + '" placeholder="' + k.toUpperCase() + ' %">'; });
+      h += '</div>';
+    });
+    h += '<div class="eff" data-eff></div></details>';
+    if (isDef) {
+      h += '<details class="sub" open><summary>🏥 Infirmary</summary><div class="grid2">';
+      h += '<label>Infirmary capacity<input inputmode="decimal" data-path="infirmaryCapacity" value="' + (s.infirmaryCapacity || '') + '" placeholder="e.g. 800k"></label>';
+      h += '<label>Current wounded<input inputmode="decimal" data-path="currentWounded" value="' + (s.currentWounded || '') + '" placeholder="0"></label></div>';
+      h += '<div class="beds" data-beds></div></details>';
+    }
+    el.innerHTML = h;
+    updateSideSummary(side);
+  }
+
+  function updateSideSummary(side) {
+    var s = state[side], el = $('#side-' + side);
+    $('[data-total]', el).textContent = fmt(E.totalTroops(s.troops)) + ' troops';
+    TYPES.forEach(function (ty) { var c = $('[data-sum="' + ty + '"]', el); if (c) c.textContent = compact(E.typeTotal(s.troops, ty)); });
+    var eff = E.effectiveBonuses(s.stats);
+    var effEl = $('[data-eff]', el);
+    if (effEl) effEl.innerHTML = 'Effective totals used by the engine: ' + E.SOLDIERS.map(function (ty) { return '<span class="dot ' + ty + '"></span>' + SHORT[ty] + ' <b>' + eff[ty].atk.toFixed(0) + '/' + eff[ty].def.toFixed(0) + '/' + eff[ty].hp.toFixed(0) + '</b>'; }).join(' · ') + ' <span class="muted">(ATK/DEF/HP %)</span>';
+    var beds = $('[data-beds]', el);
+    if (beds) {
+      var open = Math.max(0, parseNum(s.infirmaryCapacity) - parseNum(s.currentWounded));
+      var tot = E.totalTroops(s.troops);
+      beds.innerHTML = 'Open beds: <b>' + fmt(open) + '</b>' + (tot > open ? ' · <span style="color:var(--red)">⚠ ' + fmt(tot - open) + ' troops would die as reds if fully wiped</span>' : ' · <span style="color:var(--green)">whole army fits</span>');
+    }
+  }
+
+  function bindSide(side) {
+    var el = $('#side-' + side);
+    el.addEventListener('input', function (e) {
+      var path = e.target.dataset && e.target.dataset.path;
+      if (!path) return;
+      var v = parseNum(e.target.value);
+      if (path.indexOf('troops.') === 0) v = Math.max(0, Math.floor(v));
+      setPath(state[side], path, v);
+      state[side].label = state[side].label && state[side].label.indexOf('(edited)') < 0 ? state[side].label + ' (edited)' : state[side].label;
+      updateSideSummary(side); save();
+    });
+    el.addEventListener('change', function (e) {
+      var act = e.target.dataset && e.target.dataset.act;
+      if (act === 'preset' && e.target.value) {
+        var p = P.ARMY_PRESETS.filter(function (x) { return x.key === e.target.value; })[0];
+        state[side].troops = p.build(); state[side].formation = p.formation; state[side].stats = clone(P.STAT_PROFILES[p.profile].stats);
+        state[side].label = p.name + (p.note ? ' — ' + p.note : '');
+        renderSide(side); save(); toast('Loaded ' + p.name);
+      } else if (act === 'profile' && e.target.value) {
+        var pr = P.STAT_PROFILES[e.target.value];
+        state[side].stats = clone(pr.stats); renderSide(side); save(); toast('Stats: ' + pr.name);
+      }
+    });
+    el.addEventListener('click', function (e) {
+      var t = e.target.closest('button'); if (!t) return;
+      if (t.dataset.form) { state[side].formation = t.dataset.form; $all('.form', el).forEach(function (b) { b.classList.toggle('on', b === t); }); $('[data-order]', el).innerHTML = 'Hit order (front → back): ' + formationOrder(t.dataset.form); save(); }
+      else if (t.dataset.tog) { var b = t.dataset.tog; var cur = getPath(state[side], 'stats.bonuses.' + b) || {}; cur.on = !cur.on; setPath(state[side], 'stats.bonuses.' + b, cur); t.classList.toggle('on', cur.on); t.textContent = (cur.on ? '✓ ' : '') + b.charAt(0).toUpperCase() + b.slice(1); updateSideSummary(side); save(); }
+      else if (t.dataset.act === 'fill') {
+        var n = parseNum($('[data-qf=size]', el).value);
+        var comp = P.COMPOSITIONS.filter(function (c) { return c.key === $('[data-qf=comp]', el).value; })[0];
+        var mix = P.TIER_MIXES.filter(function (m) { return m.key === $('[data-qf=mix]', el).value; })[0];
+        state[side].troops = P.buildArmy(n, comp.ratio, mix.mix); state[side].label = compact(n) + ' ' + comp.label + ' · ' + mix.label;
+        renderSide(side); save();
+      } else if (t.dataset.act === 'clear') { state[side].troops = E.emptyTroops(); state[side].label = ''; renderSide(side); save(); }
+    });
+  }
+
+  // ---------- params / assumptions ----------
+  var PARAM_UI = [
+    { k: 'counterBonus', label: 'Counter bonus (×)', min: 1, max: 2.5, step: 0.05, help: 'Damage multiplier when the attacking type counters the target (Inf→Ranged, Ranged→Cav, Cav→Inf; all soldiers→Siege). Community range ~1.5–2.0.' },
+    { k: 'counteredPenalty', label: 'Countered penalty (×)', min: 0.3, max: 1, step: 0.05, help: 'Damage multiplier when the target counters the attacker.' },
+    { k: 'hpWeight', label: 'HP-to-ATK weight', min: 0, max: 1.5, step: 0.05, help: 'How much of the HP bonus % counts. 1.0 = face value. Chat-12 rule of thumb (1% HP ≈ 0.5–0.9% ATK) is NOT official — adjustable approximation.' },
+    { k: 'damageScale', label: 'Damage scale (×)', min: 0.25, max: 3, step: 0.05, help: 'Global kill-speed knob. Fit this first against real reports.' },
+    { k: 'defFactor', label: 'DEF factor', min: 0, max: 20, step: 0.5, help: 'Mitigation = ATK ÷ (ATK + factor × DEF), per troop. Higher = DEF matters more.' },
+    { k: 'rounds', label: 'Attack waves', min: 1, max: 30, step: 1, help: '40 s battle, 1 s first hit then every 3 s = 14 waves.' },
+    { k: 'moraleBreakPct', label: 'Morale / retreat at attacker loss %', min: 10, max: 100, step: 5, help: 'Battle ends early as a walkback if the attacker loses this share. 100 = fights the full timer.' },
+    { k: 'walkbackWarnPct', label: 'Walkback-risk warning at %', min: 10, max: 100, step: 5, help: 'Flags a win as risky when attacker losses are above this.' },
+    { k: 'attackerWoundedPct', label: 'Attacker losses wounded (%)', min: 0, max: 100, step: 5, help: 'Share of attacker losses that come home wounded instead of dead. Default 0 = all dead.' }
+  ];
+  function renderParams() {
+    var p = state.params, h = '<div class="params">';
+    PARAM_UI.forEach(function (u) {
+      h += '<div class="param"><label>' + u.label + '</label><div class="range"><input type="range" min="' + u.min + '" max="' + u.max + '" step="' + u.step + '" value="' + p[u.k] + '" data-param="' + u.k + '"><output>' + p[u.k] + '</output></div><div class="help">' + u.help + '</div></div>';
+    });
+    h += '<div class="param"><label>Infirmary bed priority</label><select data-param="woundedPriority"><option value="proportional"' + (p.woundedPriority === 'proportional' ? ' selected' : '') + '>Proportional across tiers</option><option value="highTierFirst"' + (p.woundedPriority === 'highTierFirst' ? ' selected' : '') + '>High tiers first</option></select><div class="help">How open beds are shared. Unverified — confirm with a real report.</div></div>';
+    h += '</div><div class="row"><button class="btn sm" id="params-reset">Reset to defaults</button></div>';
+    h += '<h4>Verified inputs</h4><ul class="facts">' +
+      '<li>Troop ATK/DEF/HP/speed per tier: Lords Mobile Wiki troop attributes.</li>' +
+      '<li>Counters: <b>Infantry beats Ranged, Ranged beats Cavalry, Cavalry beats Infantry</b> (wiki + your own correction). All soldiers beat Siege.</li>' +
+      '<li>Lineup hit order: wiki Army Lineup grids. Wedges put two types on the front.</li>' +
+      '<li>Army % stacks additively onto typed % (chat 12).</li></ul>' +
+      '<h4>Approximations (tune these)</h4><ul class="facts">' +
+      '<li>Each wave, every squad hits the enemy\'s current front layer; wedge damage splits by HP pool.</li>' +
+      '<li>Damage = troops × ATK × mitigation × counter × scale. Kills = damage ÷ HP. Both sides hit at once.</li>' +
+      '<li>Attacker wins only by clearing every defender before the timer. Otherwise: walkback.</li>' +
+      '<li>Defender losses fill open infirmary beds first; the rest die as reds (burn).</li>' +
+      '<li>Not modeled yet: hero squad damage, wall heroes, traps/walls, familiar active skills, mana troops, rally-lead debuffs.</li></ul>';
+    $('#params').innerHTML = h;
+  }
+  $('#params').addEventListener('input', function (e) {
+    var k = e.target.dataset.param; if (!k) return;
+    state.params[k] = k === 'woundedPriority' ? e.target.value : parseFloat(e.target.value);
+    var o = e.target.parentNode.querySelector('output'); if (o) o.textContent = e.target.value;
+    save();
+  });
+  $('#params').addEventListener('change', function (e) { if (e.target.dataset.param === 'woundedPriority') { state.params.woundedPriority = e.target.value; save(); } });
+  $('#params').addEventListener('click', function (e) { if (e.target.id === 'params-reset') { state.params = clone(E.DEFAULT_PARAMS); renderParams(); save(); toast('Defaults restored'); } });
+
+  // ---------- run ----------
+  function buildInput() {
+    return {
+      attacker: { troops: clone(state.attacker.troops), formation: state.attacker.formation, stats: clone(state.attacker.stats) },
+      defender: { troops: clone(state.defender.troops), formation: state.defender.formation, stats: clone(state.defender.stats), infirmaryCapacity: parseNum(state.defender.infirmaryCapacity), currentWounded: parseNum(state.defender.currentWounded) },
+      params: clone(state.params)
+    };
+  }
+  function run(scroll) {
+    lastInput = buildInput();
+    lastResult = E.simulate(lastInput);
+    renderResults(lastResult, lastInput);
+    if (scroll) {
+      var header = document.querySelector('header.top');
+      var el = $('#results');
+      var top = el.getBoundingClientRect().top + window.pageYOffset - (header ? header.offsetHeight : 0) - 8;
+      window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+    }
+  }
+  $('#run').addEventListener('click', function () { run(true); });
+  $('#swap-sides').addEventListener('click', function () {
+    var a = state.attacker, d = state.defender;
+    state.attacker = { troops: d.troops, formation: d.formation, stats: d.stats, label: d.label };
+    state.defender = { troops: a.troops, formation: a.formation, stats: a.stats, label: a.label, infirmaryCapacity: d.infirmaryCapacity, currentWounded: d.currentWounded };
+    renderSide('attacker'); renderSide('defender'); save(); toast('Sides swapped');
+  });
+
+  function verdictClass(r) { return r.verdict === 'BURN' ? 'att burn' : r.winner === 'attacker' ? 'att' : 'def'; }
+
+  function lossTable(losses, extraCols) {
+    var rows = '';
+    TYPES.forEach(function (ty) {
+      var any = TIERS.some(function (ti) { return losses[ty][ti] > 0; }) || (extraCols && TIERS.some(function (ti) { return extraCols.some(function (c) { return c.data[ty][ti] > 0; }); }));
+      if (!any) return;
+      var sum = TIERS.reduce(function (a, ti) { return a + losses[ty][ti]; }, 0);
+      rows += '<tr><td><span class="dot ' + ty + '"></span>' + SHORT[ty] + '</td>' + TIERS.map(function (ti) { return '<td>' + (losses[ty][ti] ? compact(losses[ty][ti]) : '·') + '</td>'; }).join('') + '<td><b>' + compact(sum) + '</b></td></tr>';
+    });
+    if (!rows) rows = '<tr><td colspan="7" class="muted">No losses</td></tr>';
+    return '<div class="tablewrap"><table class="ltable"><thead><tr><th>Type</th>' + TIERS.map(function (t) { return '<th>T' + t + '</th>'; }).join('') + '<th>Total</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+  }
+
+  function sweepHtml(list, which, current) {
+    return '<div class="sweep">' + list.map(function (s) {
+      var cls = s.verdict === 'BURN' ? 'burn' : s.winner === 'attacker' ? 'att' : 'def';
+      return '<button class="sw' + (s.formation === current ? ' cur' : '') + '" data-sweep="' + which + '" data-fk="' + s.formation + '"><div class="t">' + esc(s.name) + '</div><div class="vv ' + cls + '">' + esc(s.verdict) + '</div><div class="s">Atk −' + pct(s.attackerLossPct) + ' · Def −' + pct(s.defenderLossPct) + (s.defenderDead ? ' · ' + compact(s.defenderDead) + ' reds' : '') + '</div></button>';
+    }).join('') + '</div>';
+  }
+
+  function renderResults(r, input) {
+    var el = $('#results'); el.classList.remove('hidden');
+    var inf = r.defender.infirmary;
+    var cBadge = r.counter.label === 'Counter Advantage' ? 'good' : r.counter.label === 'Countered' ? 'bad' : r.counter.label === 'Mixed Front' ? 'warn' : 'neu';
+    var h = '<div class="verdict ' + verdictClass(r) + '"><div class="muted small">' + (r.winner === 'attacker' ? 'Attacker wins' : 'Defender holds') + ' · ' + r.roundsFought + ' waves</div><div class="v">' + esc(r.verdict) + '</div><div class="small">' + esc(r.verdictDetail) + '</div><div class="badges">';
+    h += '<span class="badge ' + cBadge + '">' + esc(r.counter.label) + ': ' + TN[r.counter.mainType] + ' vs ' + r.counter.defenderFront.map(function (t) { return TN[t]; }).join('+') + ' front</span>';
+    if (r.walkbackRisk) h += '<span class="badge warn">⚠ Costly win: attacker −' + pct(r.attacker.lossPct) + '</span>';
+    if (inf.overflow) h += '<span class="badge bad">🏥 Infirmary overflow</span>'; else h += '<span class="badge good">🏥 ' + fmt(inf.bedsLeftAfter) + ' beds left</span>';
+    h += '</div></div>';
+    h += '<div class="kpis"><div class="kpi"><div class="l">Attacker losses</div><div class="n">' + compact(r.attacker.losses.total) + '</div><div class="small muted">' + pct(r.attacker.lossPct) + ' of ' + compact(r.attacker.start) + '</div></div>';
+    h += '<div class="kpi"><div class="l">Defender losses</div><div class="n">' + compact(r.defender.losses.total) + '</div><div class="small muted">' + pct(r.defender.lossPct) + ' of ' + compact(r.defender.start) + '</div></div>';
+    h += '<div class="kpi green"><div class="l">Def wounded</div><div class="n">' + compact(inf.woundedTotal) + '</div><div class="small muted">' + fmt(inf.openBeds) + ' open beds</div></div>';
+    h += '<div class="kpi red"><div class="l">Def reds (dead)</div><div class="n">' + compact(inf.deadTotal) + '</div><div class="small muted">overflow past infirmary</div></div></div>';
+    h += '<div class="row wrap"><button class="btn" id="btn-png">🖼 Result card PNG</button><button class="btn" id="btn-copy">📋 Copy for Discord</button><button class="btn" id="btn-log">📓 Log real report</button></div>';
+    h += '<h3>Swap defender formation (1 tap re-run)</h3>' + sweepHtml(E.sweepFormations(input, 'defender'), 'defender', input.defender.formation);
+    h += '<h3 style="margin-top:12px">Swap attacker formation</h3>' + sweepHtml(E.sweepFormations(input, 'attacker'), 'attacker', input.attacker.formation);
+    h += '<details class="sub" open><summary>Attacker losses by tier' + (r.params.attackerWoundedPct ? ' (' + compact(r.attacker.wounded) + ' wounded / ' + compact(r.attacker.dead) + ' dead)' : ' (all dead)') + '</summary>' + lossTable(r.attacker.losses) + '</details>';
+    h += '<details class="sub" open><summary>Defender losses by tier</summary>' + lossTable(r.defender.losses) + '<h4 style="margin-top:8px">Wounded (infirmary)</h4>' + lossTable(withTotal(inf.wounded)) + '<h4 style="margin-top:8px">Reds (dead)</h4>' + lossTable(withTotal(inf.dead)) + '</details>';
+    h += '<details class="sub"><summary>Wave-by-wave log</summary><div class="tablewrap"><table class="ltable"><thead><tr><th>Wave</th><th>Atk hits</th><th>Def killed</th><th>Def hits</th><th>Atk killed</th><th>Atk left</th><th>Def left</th></tr></thead><tbody>' +
+      r.log.map(function (l) { return '<tr><td>' + l.round + '</td><td>' + l.attackerHits.map(function (t) { return SHORT[t]; }).join('+') + '</td><td>' + compact(l.defenderKilled) + '</td><td>' + l.defenderHits.map(function (t) { return SHORT[t]; }).join('+') + '</td><td>' + compact(l.attackerKilled) + '</td><td>' + compact(l.attackerAlive) + '</td><td>' + compact(l.defenderAlive) + '</td></tr>'; }).join('') +
+      '</tbody></table></div></details>';
+    h += '<p class="muted small">Model v' + r.version + ' approximation — not IGG\'s formula. Log real reports in Calibration so the weights can be tuned.</p>';
+    el.innerHTML = h;
+  }
+  function withTotal(t) { var c = clone(t); c.total = 0; TYPES.forEach(function (ty) { TIERS.forEach(function (ti) { c.total += c[ty][ti]; }); }); return c; }
+
+  $('#results').addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.sweep) {
+      state[b.dataset.sweep].formation = b.dataset.fk; renderSide(b.dataset.sweep); save(); run(false); toast((b.dataset.sweep === 'defender' ? 'Defender' : 'Attacker') + ': ' + E.FORMATIONS[b.dataset.fk].name);
+    } else if (b.id === 'btn-png') exportPng();
+    else if (b.id === 'btn-copy') copySummary();
+    else if (b.id === 'btn-log') openLogDialog();
+  });
+
+  function summaryText(r, input) {
+    var inf = r.defender.infirmary;
+    return '**OnlyLords Sim** — ' + r.verdict + '\n' +
+      'Attacker: ' + compact(r.attacker.start) + ' in ' + E.FORMATIONS[input.attacker.formation].name + ' → loses ' + compact(r.attacker.losses.total) + ' (' + pct(r.attacker.lossPct) + ')\n' +
+      'Defender: ' + compact(r.defender.start) + ' in ' + E.FORMATIONS[input.defender.formation].name + ' → loses ' + compact(r.defender.losses.total) + ' (' + pct(r.defender.lossPct) + ')\n' +
+      'Infirmary: ' + compact(inf.woundedTotal) + ' wounded · ' + compact(inf.deadTotal) + ' reds\n' +
+      r.counter.label + ': ' + TN[r.counter.mainType] + ' vs ' + r.counter.defenderFront.map(function (t) { return TN[t]; }).join('+') + ' front\n' +
+      '_Model v' + r.version + ' approximation — calibrating with real reports._';
+  }
+  function copySummary() {
+    var txt = summaryText(lastResult, lastInput);
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(function () { toast('Copied — paste in Discord'); }, function () { prompt('Copy this:', txt); });
+    else prompt('Copy this:', txt);
+  }
+
+  // ---------- PNG result card ----------
+  function drawCard(r, input) {
+    var W = 1080, H = 1080, c = document.createElement('canvas'); c.width = W; c.height = H;
+    var g = c.getContext('2d');
+    var bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#141821'); bg.addColorStop(1, '#0b0d12'); g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    g.strokeStyle = '#5a4520'; g.lineWidth = 6; g.strokeRect(18, 18, W - 36, H - 36);
+    function text(t, x, y, size, color, weight, align) { g.font = (weight || 600) + ' ' + size + 'px system-ui, -apple-system, Segoe UI, Roboto, sans-serif'; g.fillStyle = color; g.textAlign = align || 'left'; g.fillText(t, x, y); }
+    text('⚔ OnlyLords', 60, 100, 56, '#e3b35a', 800);
+    text("Nerf's Warbook · Rally Simulator", 60, 145, 28, '#8d96ab', 500);
+    var vc = r.verdict === 'BURN' ? '#ef5a5a' : r.winner === 'attacker' ? '#ffb38a' : '#9fd0ff';
+    g.fillStyle = r.winner === 'attacker' ? '#2b1a12' : '#121d2b'; g.fillRect(60, 185, W - 120, 190);
+    text(r.winner === 'attacker' ? 'ATTACKER WINS' : 'DEFENDER HOLDS', W / 2, 235, 28, '#8d96ab', 700, 'center');
+    text(r.verdict, W / 2, 320, 84, vc, 900, 'center');
+    text(r.counter.label + ' · ' + TN[r.counter.mainType] + ' vs ' + r.counter.defenderFront.map(function (t) { return TN[t]; }).join('+') + ' front', W / 2, 360, 26, r.counter.label === 'Counter Advantage' ? '#45c486' : r.counter.label === 'Countered' ? '#ef5a5a' : '#f0a03c', 700, 'center');
+    function block(x, title, color, start, form, lossTotal, lossPct, lines) {
+      g.fillStyle = '#1b2030'; g.fillRect(x, 410, 450, 380);
+      text(title, x + 24, 460, 34, color, 800);
+      text(compact(start) + ' troops', x + 24, 505, 28, '#e8ebf2', 700);
+      text(form, x + 24, 545, 24, '#8d96ab', 500);
+      text('Losses', x + 24, 605, 22, '#8d96ab', 600);
+      text(compact(lossTotal) + '  (' + pct(lossPct) + ')', x + 24, 650, 42, '#e8ebf2', 800);
+      lines.forEach(function (l, i) { text(l[0], x + 24, 705 + i * 40, 26, l[1], 700); });
+    }
+    var inf = r.defender.infirmary;
+    block(60, '🗡 Attacker', '#ffb38a', r.attacker.start, E.FORMATIONS[input.attacker.formation].name, r.attacker.losses.total, r.attacker.lossPct, [[r.params.attackerWoundedPct ? compact(r.attacker.wounded) + ' wounded · ' + compact(r.attacker.dead) + ' dead' : 'all losses dead', '#8d96ab']]);
+    block(570, '🛡 Defender', '#9fd0ff', r.defender.start, E.FORMATIONS[input.defender.formation].name, r.defender.losses.total, r.defender.lossPct, [['🏥 ' + compact(inf.woundedTotal) + ' wounded', '#45c486'], ['☠ ' + compact(inf.deadTotal) + ' reds (dead)', '#ef5a5a']]);
+    // per type loss bars
+    var types = ['inf', 'rng', 'cav', 'siege'], cols = { inf: '#5aa8ef', rng: '#45c486', cav: '#ef7a5a', siege: '#b18cf0' };
+    text('Losses by type', 60, 845, 24, '#8d96ab', 600);
+    types.forEach(function (ty, i) {
+      var a = E.typeTotal(r.attacker.losses, ty), d = E.typeTotal(r.defender.losses, ty);
+      var x = 60 + i * 245;
+      g.fillStyle = cols[ty]; g.fillRect(x, 862, 14, 14);
+      text(SHORT[ty] + '  A ' + compact(a) + ' / D ' + compact(d), x + 22, 877, 22, '#e8ebf2', 600);
+    });
+    text('Model v' + r.version + ' — transparent approximation, calibrated with real reports. Not IGG\'s formula.', W / 2, 960, 22, '#8d96ab', 500, 'center');
+    text('epicnerf.github.io/Onlylords-site', W / 2, 1000, 24, '#e3b35a', 700, 'center');
+    return c;
+  }
+  function exportPng() {
+    var c = drawCard(lastResult, lastInput);
+    c.toBlob(function (blob) {
+      var name = 'onlylords-' + lastResult.verdict.toLowerCase().replace(/[^a-z]+/g, '-') + '-' + Date.now() + '.png';
+      try {
+        var file = new File([blob], name, { type: 'image/png' });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) { navigator.share({ files: [file], title: 'OnlyLords result' }).catch(function () { download(name, blob); }); return; }
+      } catch (e) { /* File constructor missing: fall back */ }
+      download(name, blob); toast('PNG saved');
+    }, 'image/png');
+  }
+
+  // ---------- calibration ----------
+  function calib() { return lsGet(CALIB_KEY, []); }
+  function setCalib(v) { lsSet(CALIB_KEY, v); }
+  function openLogDialog() {
+    var d = $('#log-dialog'); $('#log-form').reset();
+    if (d.showModal) d.showModal(); else d.setAttribute('open', '');
+  }
+  $('#log-dialog').addEventListener('close', function () {
+    var d = $('#log-dialog'); if (d.returnValue !== 'save' || !lastResult) return;
+    var f = new FormData($('#log-form'));
+    function n(k) { var v = String(f.get(k) || '').trim(); return v === '' ? null : parseNum(v); }
+    var entries = calib();
+    entries.unshift({
+      id: Date.now() + '-' + Math.random().toString(36).slice(2, 7), at: new Date().toISOString(), label: String(f.get('label') || '').trim() || 'Untitled report', notes: String(f.get('notes') || ''),
+      input: lastInput,
+      predicted: { modelVersion: lastResult.version, winner: lastResult.winner, verdict: lastResult.verdict, attLoss: lastResult.attacker.losses.total, defLoss: lastResult.defender.losses.total, defWounded: lastResult.defender.infirmary.woundedTotal, defDead: lastResult.defender.infirmary.deadTotal },
+      actual: { winner: String(f.get('actualWinner') || '') || null, attLoss: n('actualAttLoss'), defLoss: n('actualDefLoss'), defWounded: n('actualDefWounded'), defDead: n('actualDefDead') }
+    });
+    setCalib(entries); toast('Logged to calibration');
+  });
+  function errPct(pred, act) { if (act == null || act === 0) return null; return Math.abs(pred - act) / act * 100; }
+  function scoreEntries(entries, params) {
+    var n = 0, wins = 0, attErr = [], defErr = [];
+    var rows = entries.map(function (e) {
+      var inp = clone(e.input); if (params) inp.params = clone(params);
+      var r = E.simulate(inp);
+      var pred = { winner: r.winner, verdict: r.verdict, attLoss: r.attacker.losses.total, defLoss: r.defender.losses.total, defDead: r.defender.infirmary.deadTotal };
+      var a = e.actual || {};
+      if (a.winner) { n++; if (a.winner === pred.winner) wins++; }
+      var ea = errPct(pred.attLoss, a.attLoss), ed = errPct(pred.defLoss, a.defLoss);
+      if (ea != null) attErr.push(ea); if (ed != null) defErr.push(ed);
+      return { e: e, pred: pred, ea: ea, ed: ed };
+    });
+    function avg(a) { return a.length ? a.reduce(function (x, y) { return x + y; }, 0) / a.length : null; }
+    return { rows: rows, winnerHits: wins, winnerN: n, attMAPE: avg(attErr), defMAPE: avg(defErr) };
+  }
+  function renderCalib(useCurrent) {
+    var entries = calib();
+    var sc = scoreEntries(entries, useCurrent ? state.params : null);
+    $('#calib-summary').innerHTML = entries.length ? '<div class="kpis"><div class="kpi"><div class="l">Reports</div><div class="n">' + entries.length + '</div></div><div class="kpi"><div class="l">Winner correct</div><div class="n">' + (sc.winnerN ? sc.winnerHits + '/' + sc.winnerN : '—') + '</div></div><div class="kpi"><div class="l">Atk loss error</div><div class="n">' + (sc.attMAPE == null ? '—' : pct(sc.attMAPE)) + '</div></div><div class="kpi"><div class="l">Def loss error</div><div class="n">' + (sc.defMAPE == null ? '—' : pct(sc.defMAPE)) + '</div></div></div><p class="muted small">' + (useCurrent ? 'Scored with your <b>current</b> Model Assumptions settings.' : 'Scored with the settings saved with each report.') + '</p>' : '<p class="muted">No reports logged yet. Run a sim, then tap <b>📓 Log real report</b>.</p>';
+    $('#calib-list').innerHTML = sc.rows.map(function (row) {
+      var e = row.e, a = e.actual || {};
+      return '<div class="centry"><div class="h"><span>' + esc(e.label) + '</span><span class="muted small">' + esc(new Date(e.at).toLocaleString()) + '</span></div>' +
+        '<div>Predicted: <b>' + esc(row.pred.verdict) + '</b> · Atk −' + compact(row.pred.attLoss) + ' · Def −' + compact(row.pred.defLoss) + ' (' + compact(row.pred.defDead) + ' reds)</div>' +
+        '<div>Real: <b>' + (a.winner ? (a.winner === 'attacker' ? 'Attacker won' : 'Walkback') : '—') + '</b>' + (a.attLoss != null ? ' · Atk −' + compact(a.attLoss) : '') + (a.defLoss != null ? ' · Def −' + compact(a.defLoss) : '') + (a.defDead != null ? ' (' + compact(a.defDead) + ' reds)' : '') + '</div>' +
+        '<div class="muted small">' + (row.ea != null ? 'Atk err ' + pct(row.ea) + ' ' : '') + (row.ed != null ? 'Def err ' + pct(row.ed) : '') + (e.notes ? ' · ' + esc(e.notes) : '') + '</div>' +
+        '<div class="row"><button class="btn sm" data-load="' + e.id + '">Load into simulator</button><button class="btn sm ghost danger" data-del="' + e.id + '">Delete</button></div></div>';
+    }).join('');
+  }
+  $('#calib-rescore').addEventListener('click', function () { renderCalib(true); toast('Re-scored'); });
+  $('#calib-export').addEventListener('click', function () {
+    var blob = new Blob([JSON.stringify({ app: 'OnlyLords', kind: 'calibration-log', exportedAt: new Date().toISOString(), modelVersion: E.VERSION, params: state.params, entries: calib() }, null, 2)], { type: 'application/json' });
+    download('onlylords-calibration-' + new Date().toISOString().slice(0, 10) + '.json', blob);
+  });
+  $('#calib-import').addEventListener('change', function (e) {
+    var file = e.target.files && e.target.files[0]; if (!file) return;
+    var rd = new FileReader();
+    rd.onload = function () {
+      try {
+        var data = JSON.parse(rd.result); var incoming = Array.isArray(data) ? data : data.entries;
+        if (!Array.isArray(incoming)) throw new Error('no entries');
+        var cur = calib(), ids = {}; cur.forEach(function (x) { ids[x.id] = 1; });
+        var added = incoming.filter(function (x) { return x && x.id && x.input && !ids[x.id]; });
+        setCalib(added.concat(cur)); renderCalib(); toast('Imported ' + added.length + ' report(s)');
+      } catch (err) { toast('Not a valid OnlyLords calibration file'); }
+      e.target.value = '';
+    };
+    rd.readAsText(file);
+  });
+  $('#calib-clear').addEventListener('click', function () { if (confirm('Delete every logged report in this browser? Export first if you want a copy.')) { setCalib([]); renderCalib(); } });
+  $('#calib-list').addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    var entries = calib();
+    if (b.dataset.del) { if (confirm('Delete this report?')) { setCalib(entries.filter(function (x) { return x.id !== b.dataset.del; })); renderCalib(); } }
+    else if (b.dataset.load) {
+      var en = entries.filter(function (x) { return x.id === b.dataset.load; })[0]; if (!en) return;
+      state.attacker = { troops: clone(en.input.attacker.troops), formation: en.input.attacker.formation, stats: clone(en.input.attacker.stats), label: en.label };
+      state.defender = { troops: clone(en.input.defender.troops), formation: en.input.defender.formation, stats: clone(en.input.defender.stats), label: en.label, infirmaryCapacity: en.input.defender.infirmaryCapacity, currentWounded: en.input.defender.currentWounded };
+      renderSide('attacker'); renderSide('defender'); save();
+      $('.tab[data-tab=sim]').click(); run(true);
+    }
+  });
+
+  // ---------- walk time ----------
+  function renderWalk() {
+    var w = state.walk;
+    var opts = '';
+    TYPES.forEach(function (ty) { [5, 4, 3, 2, 1].forEach(function (ti) { opts += '<option value="' + ty + '-' + ti + '"' + (w.refTroop === ty + '-' + ti ? ' selected' : '') + '>T' + ti + ' ' + TN[ty] + ' (speed ' + E.BASE_STATS[ty][ti].speed + ')</option>'; }); });
+    $('#ref-troop').innerHTML = opts;
+    $('#ref-tiles').value = w.refTiles || ''; $('#ref-time').value = w.refTime || '';
+    $('#marches').innerHTML = w.marches.map(function (m, i) {
+      return '<div class="march" data-i="' + i + '"><label>Name<input data-m="label" value="' + esc(m.label) + '"></label><label>Tiles<input data-m="tiles" inputmode="decimal" value="' + esc(m.tiles) + '"></label><label>Walk time<input data-m="time" value="' + esc(m.time) + '" placeholder="m:ss"></label><button class="btn sm ghost" data-rm="' + i + '" aria-label="remove">✕</button></div>';
+    }).join('');
+    var st = '<div class="tablewrap"><table class="ltable"><thead><tr><th>Type</th>' + TIERS.map(function (t) { return '<th>T' + t + '</th>'; }).join('') + '</tr></thead><tbody>';
+    TYPES.forEach(function (ty) { st += '<tr><td><span class="dot ' + ty + '"></span>' + TN[ty] + '</td>' + TIERS.map(function (ti) { return '<td>' + E.BASE_STATS[ty][ti].speed + '</td>'; }).join('') + '</tr>'; });
+    $('#speed-table').innerHTML = st + '</tbody></table></div>';
+    computeWalk();
+  }
+  function computeWalk() {
+    var w = state.walk;
+    var marches = w.marches.map(function (m) { return { label: m.label, tiles: parseNum(m.tiles), seconds: parseTime(m.time) }; });
+    var refTiles = parseNum(w.refTiles), refSecs = parseTime(w.refTime);
+    var rt = (w.refTroop || 'cav-5').split('-');
+    var opts = refTiles > 0 && refSecs > 0 ? { refSecPerTile: refSecs / refTiles, refSpeed: E.BASE_STATS[rt[0]][rt[1]].speed } : {};
+    var res = E.classifyMarches(marches, opts);
+    if (!res.rows.length) { $('#walk-out').innerHTML = '<p class="muted small">Enter tiles + walk time for at least one march.</p>'; return; }
+    var h = '<div class="tablewrap"><table class="ltable"><thead><tr><th>March</th><th>sec/tile</th><th>× ' + (opts.refSpeed ? 'ref' : 'fastest') + '</th><th>Read</th></tr></thead><tbody>';
+    res.rows.forEach(function (r) {
+      var read;
+      if (opts.refSpeed) read = (r.fasterThanInf ? '<span class="tell">Faster than Inf → Cav/Rng tell</span><br>' : '<span class="slow">Inf speed or slower</span><br>') + '<span class="muted small">≈ speed ' + r.impliedSpeed.toFixed(1) + ': ' + r.likely.join(' or ') + '</span>';
+      else read = r.ratio < 1.05 ? '<span class="tell">Fastest</span>' : r.ratio >= 1.4 ? '<span class="slow">≥1.4× slower — likely carries Inf/slow buffer</span>' : '<span class="muted">Similar speed</span>';
+      h += '<tr><td>' + esc(r.label) + '</td><td>' + r.spt.toFixed(2) + '</td><td>' + r.ratio.toFixed(2) + '×</td><td style="text-align:left">' + read + '</td></tr>';
+    });
+    h += '</tbody></table></div>';
+    if (!opts.refSpeed) {
+      var slowCount = res.rows.filter(function (r) { return r.ratio >= 1.4; }).length;
+      if (slowCount && slowCount < res.rows.length) h += '<p class="small"><span class="tell">Tell:</span> the fastest filler(s) walk ~' + Math.max.apply(null, res.rows.map(function (r) { return r.ratio; })).toFixed(2) + '× quicker than the slowest. T5 Inf is 1.59× slower than T5 Cav (1.42× vs T5 Ranged) — a fast filler that forgot the +1 Inf buffer usually means a Cav or Ranged blast.</p>';
+    }
+    h += '<p class="muted small">Travel speed % differences (speed gear, familiars) shift every ratio — use common sense on edge cases.</p>';
+    $('#walk-out').innerHTML = h;
+  }
+  $('#tab-walk').addEventListener('input', function (e) {
+    var t = e.target;
+    if (t.id === 'ref-tiles') state.walk.refTiles = t.value; else if (t.id === 'ref-time') state.walk.refTime = t.value;
+    else if (t.dataset.m) { var i = +t.closest('.march').dataset.i; state.walk.marches[i][t.dataset.m] = t.value; }
+    save(); computeWalk();
+  });
+  $('#ref-troop').addEventListener('change', function (e) { state.walk.refTroop = e.target.value; save(); computeWalk(); });
+  $('#add-march').addEventListener('click', function () { state.walk.marches.push({ label: 'Filler ' + (state.walk.marches.length + 1), tiles: '', time: '' }); save(); renderWalk(); });
+  $('#clear-marches').addEventListener('click', function () { state.walk.marches = [{ label: 'Filler 1', tiles: '', time: '' }]; save(); renderWalk(); });
+  $('#marches').addEventListener('click', function (e) { var b = e.target.closest('[data-rm]'); if (!b) return; state.walk.marches.splice(+b.dataset.rm, 1); if (!state.walk.marches.length) state.walk.marches.push({ label: 'Filler 1', tiles: '', time: '' }); save(); renderWalk(); });
+
+  // ---------- init ----------
+  renderSide('attacker'); renderSide('defender'); bindSide('attacker'); bindSide('defender');
+  renderParams(); renderWalk();
+  window.OnlyLordsApp = { state: function () { return state; }, run: run, lastResult: function () { return lastResult; }, drawCard: function () { return drawCard(lastResult, lastInput); }, parseNum: parseNum, parseTime: parseTime };
+})();
