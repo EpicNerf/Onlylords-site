@@ -4,7 +4,7 @@
 (function () {
   'use strict';
   var E = window.OnlyLordsEngine, P = window.OnlyLordsPresets;
-  var STORE_KEY = 'onlylords.v1.state', CALIB_KEY = 'onlylords.v1.calibration';
+  var STORE_KEY = 'onlylords.v2.state', CALIB_KEY = 'onlylords.v1.calibration';
   var TYPES = E.TYPES, TIERS = E.TIERS, TN = E.TYPE_NAMES;
   var SHORT = { inf: 'Inf', rng: 'Rng', cav: 'Cav', siege: 'Siege' };
 
@@ -39,12 +39,13 @@
   function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full or blocked */ } }
 
   // ---------- state ----------
+  function presetByKey(key) { return P.ARMY_PRESETS.filter(function (p) { return p.key === key; })[0]; }
   function defaultState() {
-    var cav = P.ARMY_PRESETS.filter(function (p) { return p.key === 'eric_cav_blast'; })[0];
-    var trap = P.ARMY_PRESETS.filter(function (p) { return p.key === 'inf_trap'; })[0];
+    var mix = presetByKey(P.DEFAULT_ATTACKER_PRESET);
+    var trap = presetByKey('inf_trap');
     return {
-      attacker: { troops: cav.build(), formation: cav.formation, stats: clone(P.STAT_PROFILES[cav.profile].stats), label: cav.name },
-      defender: { troops: trap.build(), formation: trap.formation, stats: clone(P.STAT_PROFILES[trap.profile].stats), label: trap.name, infirmaryCapacity: 800000, currentWounded: 0 },
+      attacker: { troops: mix.build(), formation: mix.formation, stats: clone(P.STAT_PROFILES[mix.profile].stats), statProfile: mix.profile, armyPreset: mix.key, label: mix.name + ' — ' + mix.note },
+      defender: { troops: trap.build(), formation: trap.formation, stats: clone(P.STAT_PROFILES[trap.profile].stats), statProfile: trap.profile, armyPreset: trap.key, label: trap.name, infirmaryCapacity: 800000, currentWounded: 0 },
       params: clone(E.DEFAULT_PARAMS),
       walk: { refTiles: '', refTime: '', refTroop: 'cav-5', marches: [{ label: 'Filler 1', tiles: '', time: '' }, { label: 'Filler 2', tiles: '', time: '' }] }
     };
@@ -78,16 +79,19 @@
   function renderSide(side) {
     var s = state[side], el = $('#side-' + side);
     var isDef = side === 'defender';
-    var presetOpts = P.ARMY_PRESETS.map(function (p) { return '<option value="' + p.key + '">' + esc(p.name) + (p.side !== side ? ' (as ' + side + ')' : '') + '</option>'; });
+    var presetOpts = P.ARMY_PRESETS.map(function (p) { return '<option value="' + p.key + '"' + (s.armyPreset === p.key ? ' selected' : '') + '>' + esc(p.name) + (p.side !== side ? ' (as ' + side + ')' : '') + '</option>'; });
     presetOpts.sort(function (a, b) { var A = a.indexOf('(as ') >= 0, B = b.indexOf('(as ') >= 0; return A === B ? 0 : A ? 1 : -1; });
+    var profileKeys = Object.keys(P.STAT_PROFILES);
     var h = '';
     h += '<div class="sidehead"><h2>' + (isDef ? '🛡 Defender' : '🗡 Attacker / Rally') + '</h2><div class="total" data-total>0</div></div>';
     h += '<label>Army preset<select data-act="preset"><option value="">— pick a preset —</option>' + presetOpts.join('') + '</select></label>';
+    h += '<label>Stat preset<select data-act="profile"><option value="">Custom</option>' + profileKeys.map(function (k) { return '<option value="' + k + '"' + (s.statProfile === k ? ' selected' : '') + '>' + esc(P.STAT_PROFILES[k].name) + '</option>'; }).join('') + '</select></label>';
+    h += '<p class="muted small" data-profile-note>' + esc(s.statProfile && P.STAT_PROFILES[s.statProfile] ? P.STAT_PROFILES[s.statProfile].source : 'Custom stats. Pick a preset or edit the numbers below.') + '</p>';
     h += '<div class="muted small" data-note>' + esc(s.label || '') + '</div>';
     // quick fill
-    h += '<details class="sub"><summary>Quick fill (size · ratio · tiers)</summary>';
+    h += '<details class="sub"><summary>Quick fill (size · ' + esc(P.RATIO_ORDER) + ' · tiers)</summary>';
     h += '<div class="grid2"><label>Size<select data-qf="size">' + P.SIZES.map(function (z) { return '<option value="' + z.n + '">' + z.label + '</option>'; }).join('') + '</select></label>';
-    h += '<label>Ratio (Inf:Rng:Cav)<select data-qf="comp">' + P.COMPOSITIONS.map(function (c) { return '<option value="' + c.key + '">' + c.label + '</option>'; }).join('') + '</select></label>';
+    h += '<label>Ratio (' + esc(P.RATIO_ORDER) + ')<select data-qf="comp">' + P.COMPOSITIONS.map(function (c) { return '<option value="' + c.key + '">' + c.label + '</option>'; }).join('') + '</select></label>';
     h += '<label class="span2">Tier mix<select data-qf="mix">' + P.TIER_MIXES.map(function (m) { return '<option value="' + m.key + '">' + m.label + '</option>'; }).join('') + '</select></label></div>';
     h += '<div class="row"><button class="btn sm" data-act="fill">Fill troops</button><button class="btn sm ghost" data-act="clear">Clear troops</button></div></details>';
     // troops grid
@@ -107,9 +111,7 @@
       h += '<button class="form' + (s.formation === fk ? ' on' : '') + '" data-form="' + fk + '">' + esc(f.name) + '<small>front: ' + f.layers[0].map(function (t) { return SHORT[t]; }).join('+') + '</small></button>';
     });
     h += '</div><div class="order" data-order>Hit order (front → back): ' + formationOrder(s.formation) + '</div>';
-    // stats
-    h += '<details class="sub"' + (side === 'attacker' ? '' : '') + '><summary>Stats (%)</summary>';
-    h += '<label>Stat profile<select data-act="profile"><option value="">— load a profile —</option>' + Object.keys(P.STAT_PROFILES).map(function (k) { return '<option value="' + k + '">' + esc(P.STAT_PROFILES[k].name) + '</option>'; }).join('') + '</select></label>';
+    h += '<details class="sub"><summary>Edit stats (%)</summary>';
     h += '<table class="sgrid"><thead><tr><th class="ty">Typed</th><th>ATK %</th><th>DEF %</th><th>HP %</th></tr></thead><tbody>';
     TYPES.forEach(function (ty) {
       h += '<tr><th class="ty"><span class="dot ' + ty + '"></span>' + SHORT[ty] + '</th>';
@@ -159,9 +161,24 @@
       var path = e.target.dataset && e.target.dataset.path;
       if (!path) return;
       var v = parseNum(e.target.value);
-      if (path.indexOf('troops.') === 0) v = Math.max(0, Math.floor(v));
+      if (path.indexOf('troops.') === 0) {
+        v = Math.max(0, Math.floor(v));
+        state[side].armyPreset = '';
+        var psel = $('[data-act=preset]', el);
+        if (psel) psel.value = '';
+      }
       setPath(state[side], path, v);
       state[side].label = state[side].label && state[side].label.indexOf('(edited)') < 0 ? state[side].label + ' (edited)' : state[side].label;
+      if (path.indexOf('stats.') === 0) {
+        state[side].statProfile = '';
+        state[side].armyPreset = '';
+        var sel = $('[data-act=profile]', el);
+        if (sel) sel.value = '';
+        var psel2 = $('[data-act=preset]', el);
+        if (psel2) psel2.value = '';
+        var note = $('[data-profile-note]', el);
+        if (note) note.textContent = 'Custom stats. Preset cleared so your edits stick.';
+      }
       updateSideSummary(side); save();
     });
     el.addEventListener('change', function (e) {
@@ -169,11 +186,25 @@
       if (act === 'preset' && e.target.value) {
         var p = P.ARMY_PRESETS.filter(function (x) { return x.key === e.target.value; })[0];
         state[side].troops = p.build(); state[side].formation = p.formation; state[side].stats = clone(P.STAT_PROFILES[p.profile].stats);
+        state[side].statProfile = p.profile;
+        state[side].armyPreset = p.key;
         state[side].label = p.name + (p.note ? ' — ' + p.note : '');
         renderSide(side); save(); toast('Loaded ' + p.name);
-      } else if (act === 'profile' && e.target.value) {
-        var pr = P.STAT_PROFILES[e.target.value];
-        state[side].stats = clone(pr.stats); renderSide(side); save(); toast('Stats: ' + pr.name);
+      } else if (act === 'profile') {
+        state[side].armyPreset = '';
+        var armySel = $('[data-act=preset]', el);
+        if (armySel) armySel.value = '';
+        if (!e.target.value) {
+          state[side].statProfile = '';
+          var note = $('[data-profile-note]', el);
+          if (note) note.textContent = 'Custom stats. Pick a preset or edit the numbers below.';
+          save();
+        } else {
+          var pr = P.STAT_PROFILES[e.target.value];
+          state[side].stats = clone(pr.stats);
+          state[side].statProfile = e.target.value;
+          renderSide(side); save(); toast('Stats: ' + pr.name);
+        }
       }
     });
     el.addEventListener('click', function (e) {
@@ -184,9 +215,9 @@
         var n = parseNum($('[data-qf=size]', el).value);
         var comp = P.COMPOSITIONS.filter(function (c) { return c.key === $('[data-qf=comp]', el).value; })[0];
         var mix = P.TIER_MIXES.filter(function (m) { return m.key === $('[data-qf=mix]', el).value; })[0];
-        state[side].troops = P.buildArmy(n, comp.ratio, mix.mix); state[side].label = compact(n) + ' ' + comp.label + ' · ' + mix.label;
+        state[side].troops = P.buildArmy(n, comp.ratio, mix.mix); state[side].label = compact(n) + ' ' + comp.label + ' · ' + mix.label; state[side].armyPreset = '';
         renderSide(side); save();
-      } else if (t.dataset.act === 'clear') { state[side].troops = E.emptyTroops(); state[side].label = ''; renderSide(side); save(); }
+      } else if (t.dataset.act === 'clear') { state[side].troops = E.emptyTroops(); state[side].label = ''; state[side].armyPreset = ''; renderSide(side); save(); }
     });
   }
 
@@ -200,12 +231,16 @@
     { k: 'rounds', label: 'Attack waves', min: 1, max: 30, step: 1, help: '40 s battle, 1 s first hit then every 3 s = 14 waves.' },
     { k: 'moraleBreakPct', label: 'Morale / retreat at attacker loss %', min: 10, max: 100, step: 5, help: 'Battle ends early as a walkback if the attacker loses this share. 100 = fights the full timer.' },
     { k: 'walkbackWarnPct', label: 'Walkback-risk warning at %', min: 10, max: 100, step: 5, help: 'Flags a win as risky when attacker losses are above this.' },
-    { k: 'attackerWoundedPct', label: 'Attacker losses wounded (%)', min: 0, max: 100, step: 5, help: 'Share of attacker losses that come home wounded instead of dead. Default 0 = all dead.' }
+    { k: 'attackerWoundedPct', label: 'Attacker losses wounded (%)', min: 0, max: 100, step: 1, help: 'Share of attacker losses that come home wounded. The rest are dead. Default 60% wounded / 40% dead is an estimate from two real rally reports on Eric\'s account: 225,600 wounded vs 150,400 dead, and 808,792 wounded vs 548,169 dead (59.6% / 40.4%). It is not IGG\'s hidden formula. Wonder and Castle rallies are not separately measured — move this if a report from that target differs.' }
   ];
   function renderParams() {
     var p = state.params, h = '<div class="params">';
     PARAM_UI.forEach(function (u) {
-      h += '<div class="param"><label>' + u.label + '</label><div class="range"><input type="range" min="' + u.min + '" max="' + u.max + '" step="' + u.step + '" value="' + p[u.k] + '" data-param="' + u.k + '"><output>' + p[u.k] + '</output></div><div class="help">' + u.help + '</div></div>';
+      h += '<div class="param"><label>' + u.label + '</label><div class="range"><input type="range" min="' + u.min + '" max="' + u.max + '" step="' + u.step + '" value="' + p[u.k] + '" data-param="' + u.k + '"><output>' + p[u.k] + '</output></div><div class="help">' + u.help + '</div>';
+      if (u.k === 'attackerWoundedPct') {
+        h += '<div class="chips"><button type="button" class="btn sm' + (Number(p[u.k]) === 60 ? ' on' : '') + '" data-wounded="60">60/40 rally reports</button><button type="button" class="btn sm' + (Number(p[u.k]) === 0 ? ' on' : '') + '" data-wounded="0">All dead</button><button type="button" class="btn sm' + (Number(p[u.k]) === 100 ? ' on' : '') + '" data-wounded="100">All wounded</button></div>';
+      }
+      h += '</div>';
     });
     h += '<div class="param"><label>Infirmary bed priority</label><select data-param="woundedPriority"><option value="proportional"' + (p.woundedPriority === 'proportional' ? ' selected' : '') + '>Proportional across tiers</option><option value="highTierFirst"' + (p.woundedPriority === 'highTierFirst' ? ' selected' : '') + '>High tiers first</option></select><div class="help">How open beds are shared. Unverified — confirm with a real report.</div></div>';
     h += '</div><div class="row"><button class="btn sm" id="params-reset">Reset to defaults</button></div>';
@@ -218,6 +253,7 @@
       '<li>Each wave, every squad hits the enemy\'s current front layer; wedge damage splits by HP pool.</li>' +
       '<li>Damage = troops × ATK × mitigation × counter × scale. Kills = damage ÷ HP. Both sides hit at once.</li>' +
       '<li>Attacker wins only by clearing every defender before the timer. Otherwise: walkback.</li>' +
+      '<li>Attacker losses split into wounded and dead. The 60/40 default is an estimate from two real rally reports, not a Wonder-vs-Castle measurement and not IGG\'s formula.</li>' +
       '<li>Defender losses fill open infirmary beds first; the rest die as reds (burn).</li>' +
       '<li>Not modeled yet: hero squad damage, wall heroes, traps/walls, familiar active skills, mana troops, rally-lead debuffs.</li></ul>';
     $('#params').innerHTML = h;
@@ -226,10 +262,32 @@
     var k = e.target.dataset.param; if (!k) return;
     state.params[k] = k === 'woundedPriority' ? e.target.value : parseFloat(e.target.value);
     var o = e.target.parentNode.querySelector('output'); if (o) o.textContent = e.target.value;
+    if (k === 'attackerWoundedPct') {
+      $all('[data-wounded]').forEach(function (b) { b.classList.toggle('on', Number(b.dataset.wounded) === Number(state.params.attackerWoundedPct)); });
+    }
+    updateSplitNote();
     save();
   });
   $('#params').addEventListener('change', function (e) { if (e.target.dataset.param === 'woundedPriority') { state.params.woundedPriority = e.target.value; save(); } });
-  $('#params').addEventListener('click', function (e) { if (e.target.id === 'params-reset') { state.params = clone(E.DEFAULT_PARAMS); renderParams(); save(); toast('Defaults restored'); } });
+  $('#params').addEventListener('click', function (e) {
+    if (e.target.id === 'params-reset') { state.params = clone(E.DEFAULT_PARAMS); renderParams(); updateSplitNote(); save(); toast('Defaults restored'); }
+    else if (e.target.dataset && e.target.dataset.wounded != null) {
+      state.params.attackerWoundedPct = parseFloat(e.target.dataset.wounded);
+      renderParams(); updateSplitNote(); save();
+    }
+  });
+  function splitPercents(woundedPct) {
+    var w = Math.round(Number(woundedPct) * 10) / 10;
+    var d = Math.round((100 - Number(woundedPct)) * 10) / 10;
+    return { wounded: w, dead: d, label: w + '% wounded / ' + d + '% dead' };
+  }
+  function updateSplitNote() {
+    var sp = splitPercents(state.params.attackerWoundedPct);
+    var note = $('#split-note');
+    if (note) note.innerHTML = 'Attacker casualty estimate: <b>' + esc(sp.label) + '</b>. Calibrated to real rally reports (225,600 wounded / 150,400 dead, and 808,792 / 548,169 ≈ 59.6% / 40.4%). Not IGG\'s hidden formula. Wonder and Castle rallies can differ — change the split under Model Assumptions.';
+    var sum = $('#assumptions-summary');
+    if (sum) sum.textContent = '⚙ Model Assumptions (v' + E.VERSION + ' — ' + sp.label + ' estimate)';
+  }
 
   // ---------- run ----------
   function buildInput() {
@@ -253,8 +311,8 @@
   $('#run').addEventListener('click', function () { run(true); });
   $('#swap-sides').addEventListener('click', function () {
     var a = state.attacker, d = state.defender;
-    state.attacker = { troops: d.troops, formation: d.formation, stats: d.stats, label: d.label };
-    state.defender = { troops: a.troops, formation: a.formation, stats: a.stats, label: a.label, infirmaryCapacity: d.infirmaryCapacity, currentWounded: d.currentWounded };
+    state.attacker = { troops: d.troops, formation: d.formation, stats: d.stats, statProfile: d.statProfile || '', armyPreset: d.armyPreset || '', label: d.label };
+    state.defender = { troops: a.troops, formation: a.formation, stats: a.stats, statProfile: a.statProfile || '', armyPreset: a.armyPreset || '', label: a.label, infirmaryCapacity: d.infirmaryCapacity, currentWounded: d.currentWounded };
     renderSide('attacker'); renderSide('defender'); save(); toast('Sides swapped');
   });
 
@@ -288,14 +346,24 @@
     if (r.walkbackRisk) h += '<span class="badge warn">⚠ Costly win: attacker −' + pct(r.attacker.lossPct) + '</span>';
     if (inf.overflow) h += '<span class="badge bad">🏥 Infirmary overflow</span>'; else h += '<span class="badge good">🏥 ' + fmt(inf.bedsLeftAfter) + ' beds left</span>';
     h += '</div></div>';
-    h += '<div class="kpis"><div class="kpi"><div class="l">Attacker losses</div><div class="n">' + compact(r.attacker.losses.total) + '</div><div class="small muted">' + pct(r.attacker.lossPct) + ' of ' + compact(r.attacker.start) + '</div></div>';
-    h += '<div class="kpi"><div class="l">Defender losses</div><div class="n">' + compact(r.defender.losses.total) + '</div><div class="small muted">' + pct(r.defender.lossPct) + ' of ' + compact(r.defender.start) + '</div></div>';
+    var sp = splitPercents(r.params.attackerWoundedPct);
+    h += '<div class="kpis"><div class="kpi green"><div class="l">Attacker wounded</div><div class="n">' + compact(r.attacker.wounded) + '</div><div class="small muted">estimate · ' + sp.wounded + '% of attacker losses</div></div>';
+    h += '<div class="kpi red"><div class="l">Attacker dead</div><div class="n">' + compact(r.attacker.dead) + '</div><div class="small muted">estimate · ' + sp.dead + '% of attacker losses</div></div>';
     h += '<div class="kpi green"><div class="l">Def wounded</div><div class="n">' + compact(inf.woundedTotal) + '</div><div class="small muted">' + fmt(inf.openBeds) + ' open beds</div></div>';
-    h += '<div class="kpi red"><div class="l">Def reds (dead)</div><div class="n">' + compact(inf.deadTotal) + '</div><div class="small muted">overflow past infirmary</div></div></div>';
+    h += '<div class="kpi red"><div class="l">Def reds (dead)</div><div class="n">' + compact(inf.deadTotal) + '</div><div class="small muted">overflow past infirmary</div></div>';
+    h += '<div class="kpi"><div class="l">Attacker losses</div><div class="n">' + compact(r.attacker.losses.total) + '</div><div class="small muted">' + pct(r.attacker.lossPct) + ' of ' + compact(r.attacker.start) + '</div></div>';
+    h += '<div class="kpi"><div class="l">Defender losses</div><div class="n">' + compact(r.defender.losses.total) + '</div><div class="small muted">' + pct(r.defender.lossPct) + ' of ' + compact(r.defender.start) + '</div></div></div>';
+    h += '<p class="estimate">Attacker wounded and dead use a <b>' + esc(sp.label) + '</b> estimate calibrated to Eric\'s rally reports. This is not IGG\'s exact hidden server formula. Wonder vs Castle rallies can differ — adjust Attacker losses wounded (%) in Model Assumptions.</p>';
     h += '<div class="row wrap"><button class="btn" id="btn-png">🖼 Result card PNG</button><button class="btn" id="btn-copy">📋 Copy for Discord</button><button class="btn" id="btn-log">📓 Log real report</button></div>';
     h += '<h3>Swap defender formation (1 tap re-run)</h3>' + sweepHtml(E.sweepFormations(input, 'defender'), 'defender', input.defender.formation);
     h += '<h3 style="margin-top:12px">Swap attacker formation</h3>' + sweepHtml(E.sweepFormations(input, 'attacker'), 'attacker', input.attacker.formation);
-    h += '<details class="sub" open><summary>Attacker losses by tier' + (r.params.attackerWoundedPct ? ' (' + compact(r.attacker.wounded) + ' wounded / ' + compact(r.attacker.dead) + ' dead)' : ' (all dead)') + '</summary>' + lossTable(r.attacker.losses) + '</details>';
+    var attSplit = r.attacker.casualtySplit;
+    h += '<details class="sub" open><summary>Attacker losses by tier (' + compact(r.attacker.wounded) + ' wounded / ' + compact(r.attacker.dead) + ' dead, estimate)</summary>' + lossTable(r.attacker.losses);
+    if (attSplit) {
+      h += '<h4 style="margin-top:8px">Wounded (estimate)</h4>' + lossTable(withTotal(attSplit.wounded));
+      h += '<h4 style="margin-top:8px">Dead (estimate)</h4>' + lossTable(withTotal(attSplit.dead));
+    }
+    h += '</details>';
     h += '<details class="sub" open><summary>Defender losses by tier</summary>' + lossTable(r.defender.losses) + '<h4 style="margin-top:8px">Wounded (infirmary)</h4>' + lossTable(withTotal(inf.wounded)) + '<h4 style="margin-top:8px">Reds (dead)</h4>' + lossTable(withTotal(inf.dead)) + '</details>';
     h += '<details class="sub"><summary>Wave-by-wave log</summary><div class="tablewrap"><table class="ltable"><thead><tr><th>Wave</th><th>Atk hits</th><th>Def killed</th><th>Def hits</th><th>Atk killed</th><th>Atk left</th><th>Def left</th></tr></thead><tbody>' +
       r.log.map(function (l) { return '<tr><td>' + l.round + '</td><td>' + l.attackerHits.map(function (t) { return SHORT[t]; }).join('+') + '</td><td>' + compact(l.defenderKilled) + '</td><td>' + l.defenderHits.map(function (t) { return SHORT[t]; }).join('+') + '</td><td>' + compact(l.attackerKilled) + '</td><td>' + compact(l.attackerAlive) + '</td><td>' + compact(l.defenderAlive) + '</td></tr>'; }).join('') +
@@ -317,11 +385,11 @@
   function summaryText(r, input) {
     var inf = r.defender.infirmary;
     return '**OnlyLords Sim** — ' + r.verdict + '\n' +
-      'Attacker: ' + compact(r.attacker.start) + ' in ' + E.FORMATIONS[input.attacker.formation].name + ' → loses ' + compact(r.attacker.losses.total) + ' (' + pct(r.attacker.lossPct) + ')\n' +
+      'Attacker: ' + compact(r.attacker.start) + ' in ' + E.FORMATIONS[input.attacker.formation].name + ' → loses ' + compact(r.attacker.losses.total) + ' (' + pct(r.attacker.lossPct) + '), est. ' + compact(r.attacker.wounded) + ' wounded / ' + compact(r.attacker.dead) + ' dead (' + splitPercents(r.params.attackerWoundedPct).label + ')\n' +
       'Defender: ' + compact(r.defender.start) + ' in ' + E.FORMATIONS[input.defender.formation].name + ' → loses ' + compact(r.defender.losses.total) + ' (' + pct(r.defender.lossPct) + ')\n' +
       'Infirmary: ' + compact(inf.woundedTotal) + ' wounded · ' + compact(inf.deadTotal) + ' reds\n' +
       r.counter.label + ': ' + TN[r.counter.mainType] + ' vs ' + r.counter.defenderFront.map(function (t) { return TN[t]; }).join('+') + ' front\n' +
-      '_Model v' + r.version + ' approximation — calibrating with real reports._';
+      '_Model v' + r.version + ' approximation. Attacker wounded/dead is an estimate calibrated to rally reports, not IGG\'s formula._';
   }
   function copySummary() {
     var txt = summaryText(lastResult, lastInput);
@@ -336,8 +404,8 @@
     var bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#141821'); bg.addColorStop(1, '#0b0d12'); g.fillStyle = bg; g.fillRect(0, 0, W, H);
     g.strokeStyle = '#5a4520'; g.lineWidth = 6; g.strokeRect(18, 18, W - 36, H - 36);
     function text(t, x, y, size, color, weight, align) { g.font = (weight || 600) + ' ' + size + 'px system-ui, -apple-system, Segoe UI, Roboto, sans-serif'; g.fillStyle = color; g.textAlign = align || 'left'; g.fillText(t, x, y); }
-    text('⚔ OnlyLords', 60, 100, 56, '#e3b35a', 800);
-    text("Nerf's Warbook · Rally Simulator", 60, 145, 28, '#8d96ab', 500);
+    text('OnlyLords', 60, 100, 56, '#e3b35a', 800);
+    text("Nerf'd Warbook · Rally Simulator", 60, 145, 28, '#8d96ab', 500);
     var vc = r.verdict === 'BURN' ? '#ef5a5a' : r.winner === 'attacker' ? '#ffb38a' : '#9fd0ff';
     g.fillStyle = r.winner === 'attacker' ? '#2b1a12' : '#121d2b'; g.fillRect(60, 185, W - 120, 190);
     text(r.winner === 'attacker' ? 'ATTACKER WINS' : 'DEFENDER HOLDS', W / 2, 235, 28, '#8d96ab', 700, 'center');
@@ -353,7 +421,7 @@
       lines.forEach(function (l, i) { text(l[0], x + 24, 705 + i * 40, 26, l[1], 700); });
     }
     var inf = r.defender.infirmary;
-    block(60, '🗡 Attacker', '#ffb38a', r.attacker.start, E.FORMATIONS[input.attacker.formation].name, r.attacker.losses.total, r.attacker.lossPct, [[r.params.attackerWoundedPct ? compact(r.attacker.wounded) + ' wounded · ' + compact(r.attacker.dead) + ' dead' : 'all losses dead', '#8d96ab']]);
+    block(60, 'Attacker', '#ffb38a', r.attacker.start, E.FORMATIONS[input.attacker.formation].name, r.attacker.losses.total, r.attacker.lossPct, [[compact(r.attacker.wounded) + ' wounded · ' + compact(r.attacker.dead) + ' dead (est.)', '#8d96ab']]);
     block(570, '🛡 Defender', '#9fd0ff', r.defender.start, E.FORMATIONS[input.defender.formation].name, r.defender.losses.total, r.defender.lossPct, [['🏥 ' + compact(inf.woundedTotal) + ' wounded', '#45c486'], ['☠ ' + compact(inf.deadTotal) + ' reds (dead)', '#ef5a5a']]);
     // per type loss bars
     var types = ['inf', 'rng', 'cav', 'siege'], cols = { inf: '#5aa8ef', rng: '#45c486', cav: '#ef7a5a', siege: '#b18cf0' };
@@ -364,7 +432,7 @@
       g.fillStyle = cols[ty]; g.fillRect(x, 862, 14, 14);
       text(SHORT[ty] + '  A ' + compact(a) + ' / D ' + compact(d), x + 22, 877, 22, '#e8ebf2', 600);
     });
-    text('Model v' + r.version + ' — transparent approximation, calibrated with real reports. Not IGG\'s formula.', W / 2, 960, 22, '#8d96ab', 500, 'center');
+    text('Model v' + r.version + ' — estimate calibrated to real reports, not IGG\'s formula.', W / 2, 960, 22, '#8d96ab', 500, 'center');
     text('epicnerf.github.io/Onlylords-site', W / 2, 1000, 24, '#e3b35a', 700, 'center');
     return c;
   }
@@ -395,7 +463,7 @@
     entries.unshift({
       id: Date.now() + '-' + Math.random().toString(36).slice(2, 7), at: new Date().toISOString(), label: String(f.get('label') || '').trim() || 'Untitled report', notes: String(f.get('notes') || ''),
       input: lastInput,
-      predicted: { modelVersion: lastResult.version, winner: lastResult.winner, verdict: lastResult.verdict, attLoss: lastResult.attacker.losses.total, defLoss: lastResult.defender.losses.total, defWounded: lastResult.defender.infirmary.woundedTotal, defDead: lastResult.defender.infirmary.deadTotal },
+      predicted: { modelVersion: lastResult.version, winner: lastResult.winner, verdict: lastResult.verdict, attLoss: lastResult.attacker.losses.total, attWounded: lastResult.attacker.wounded, attDead: lastResult.attacker.dead, attWoundedPct: lastResult.params.attackerWoundedPct, defLoss: lastResult.defender.losses.total, defWounded: lastResult.defender.infirmary.woundedTotal, defDead: lastResult.defender.infirmary.deadTotal },
       actual: { winner: String(f.get('actualWinner') || '') || null, attLoss: n('actualAttLoss'), defLoss: n('actualDefLoss'), defWounded: n('actualDefWounded'), defDead: n('actualDefDead') }
     });
     setCalib(entries); toast('Logged to calibration');
@@ -456,8 +524,8 @@
     if (b.dataset.del) { if (confirm('Delete this report?')) { setCalib(entries.filter(function (x) { return x.id !== b.dataset.del; })); renderCalib(); } }
     else if (b.dataset.load) {
       var en = entries.filter(function (x) { return x.id === b.dataset.load; })[0]; if (!en) return;
-      state.attacker = { troops: clone(en.input.attacker.troops), formation: en.input.attacker.formation, stats: clone(en.input.attacker.stats), label: en.label };
-      state.defender = { troops: clone(en.input.defender.troops), formation: en.input.defender.formation, stats: clone(en.input.defender.stats), label: en.label, infirmaryCapacity: en.input.defender.infirmaryCapacity, currentWounded: en.input.defender.currentWounded };
+      state.attacker = { troops: clone(en.input.attacker.troops), formation: en.input.attacker.formation, stats: clone(en.input.attacker.stats), statProfile: '', armyPreset: '', label: en.label };
+      state.defender = { troops: clone(en.input.defender.troops), formation: en.input.defender.formation, stats: clone(en.input.defender.stats), statProfile: '', label: en.label, infirmaryCapacity: en.input.defender.infirmaryCapacity, currentWounded: en.input.defender.currentWounded };
       renderSide('attacker'); renderSide('defender'); save();
       $('.tab[data-tab=sim]').click(); run(true);
     }
@@ -514,6 +582,6 @@
 
   // ---------- init ----------
   renderSide('attacker'); renderSide('defender'); bindSide('attacker'); bindSide('defender');
-  renderParams(); renderWalk();
+  renderParams(); updateSplitNote(); renderWalk();
   window.OnlyLordsApp = { state: function () { return state; }, run: run, lastResult: function () { return lastResult; }, drawCard: function () { return drawCard(lastResult, lastInput); }, parseNum: parseNum, parseTime: parseTime };
 })();

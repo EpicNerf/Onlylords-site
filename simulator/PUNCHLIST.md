@@ -1,6 +1,8 @@
 # OnlyLords — Punchlist (Phase 1 → Phase 5)
 
-Updated 2026-12-16 (PT). Phase 1 simulator is built and tested locally; it is **not published yet**.
+Updated 2026-12-18. Phase 2 is in the simulator: Sep 2026 mix is the default attacker preset, Jun 2026 Cav blast and a neutral/equal preset are one tap, 569 and 20/30/50 Walkback sit with the other Inf : Rng : Cav ratios, and attacker losses default to a 60% wounded / 40% dead estimate from two real rally reports. The Nerf'd Warbook logo and banner are in `simulator/assets/`. The welcome page is unchanged.
+
+## NEEDS — to calibrate and publish Phase 1 (in priority order)
 
 ## NEEDS — to calibrate and publish Phase 1 (in priority order)
 
@@ -11,9 +13,9 @@ Updated 2026-12-16 (PT). Phase 1 simulator is built and tested locally; it is **
    - Defender troops by type/tier, formation, stats if scouted, infirmary capacity, and wounded before the hit.
    - Result: win or walkback, losses on both sides, defender wounded vs dead.
    - A mix helps most: a clean win, a burn, a walkback, a countered hit, and a mirror hit. These tune the counter bonus, damage scale and DEF factor. Until then, results are directional estimates, not exact numbers.
-3. **Your current war profile** for the default preset. Screenshots of the stats screen for Inf, Ranged and Cav ATK/DEF/HP (base and with event buffs), Army ATK/DEF/HP, and what your skins, artifacts and familiars add. The saved preset uses your Oct 2025 Cav numbers (+367% / +1154% ATK).
-4. **Confirm the ratio presets.** I set 311 / 424 / 442 as Inf : Ranged : Cav (424 = 40% Inf, 20% Ranged, 40% Cav). Tell me if your guild means a different order.
-5. **Confirm two infirmary rules.** (a) Do attacker losses in a rally all die, or do some come home wounded? (Default: all die.) (b) When the infirmary fills, which tiers get the beds first? (Default: shared proportionally.) One battle report with an infirmary overflow answers both.
+3. **Your current war profile** for the default preset. Done for Phase 2: Sep 2026 leader-deployed mix is the default, and Jun 2026 Cav blast is a preset. Oct 2025 Cav screenshots stay available. Skins, artifacts and familiars are still manual toggles.
+4. **Confirm the ratio presets.** 311 / 424 / 442 stay Inf : Rng : Cav. Phase 2 adds 569 (5:6:9 = 25/30/45) and 20/30/50 Walkback in that same order.
+5. **Confirm two infirmary rules.** (a) Attacker rally losses are not all dead. Two reports landed on about 60% wounded / 40% dead, which is now the default estimate and still adjustable (Wonder vs Castle is not separately measured). (b) When the infirmary fills, which tiers get the beds first? Still unverified — default remains shared proportionally.
 6. **Reset the Discord bot token** that was pasted in chat #2 ("Cavalry Strategy Optimization"). The share link is public. Do it in the Discord Developer Portal before Phase 4, then delete that share link.
 
 ## WANTS — nice-to-haves for Phase 2–5
@@ -24,7 +26,7 @@ Updated 2026-12-16 (PT). Phase 1 simulator is built and tested locally; it is **
 - **Phase 3 · Gear BIS:** the `LM_BIS_Blasts.xlsx` file (only partly filled in chat 08), if you still have it.
 - **Phase 4 · Discord bot hosting:** pick a host for the always-on bot (Railway, Fly.io, Render or a small VPS, about $0–5/month), which server/channel it watches, and who can use @mine claims.
 - **Phase 5 · Side tools order:** artifact-coin tracker, hero medal calendar, troop-count estimator (ArmyCalc-style), skin checklist, migration checklist. Which first?
-- **Branding:** the logo/banner files you want on the simulator page (the welcome page banners can be reused).
+- **Branding:** Nerf'd Warbook logo and banner are on the simulator. The welcome page banners are untouched.
 - **Walk-time tab:** a couple of real launch timers with tile distances (and the slowest troop if you know it) to sanity-check the reader.
 
 ## Known limits (honest)

@@ -1,10 +1,16 @@
 /*!
  * OnlyLords — presets.js
- * Stat profiles and army presets. Eric's numbers come from his own stat screenshots (chat 09, 2025-10-07).
- * Composition ratios are Inf : Ranged : Cav (e.g. 424 = 40% Inf / 20% Ranged / 40% Cav) — editable, confirm with guild usage.
+ * Stat profiles and army presets.
+ * 2026 war stats are Eric's leader-deployed numbers from his Lords Mobile account.
+ * Older Cav profiles are the Oct 2025 stat screenshots (chat 09, 2025-10-07).
+ * Composition ratios are Inf : Rng : Cav (569 = 5 Inf / 6 Rng / 9 Cav = 25% / 30% / 45%).
  */
 (function (root) {
   'use strict';
+
+  var RATIO_ORDER = 'Inf : Rng : Cav';
+  var DEFAULT_ATTACKER_PROFILE = 'nerf_mix_sep2026';
+  var DEFAULT_ATTACKER_PRESET = 'nerf_mix_sep2026';
 
   function typedAll(atk, def, hp) {
     return { inf: { atk: atk, def: def, hp: hp }, rng: { atk: atk, def: def, hp: hp }, cav: { atk: atk, def: def, hp: hp }, siege: { atk: 0, def: 0, hp: 0 } };
@@ -12,16 +18,56 @@
   function noBonuses() {
     return { skins: { on: false, atk: 0, def: 0, hp: 0 }, artifacts: { on: false, atk: 0, def: 0, hp: 0 }, familiars: { on: false, atk: 0, def: 0, hp: 0 } };
   }
+  function typedStats(inf, rng, cav) {
+    return {
+      inf: { atk: inf.atk, def: inf.def, hp: inf.hp },
+      rng: { atk: rng.atk, def: rng.def, hp: rng.hp },
+      cav: { atk: cav.atk, def: cav.def, hp: cav.hp },
+      siege: { atk: 0, def: 0, hp: 0 }
+    };
+  }
 
   // Stat profiles: typed % are the totals shown on the in-game stats screen.
+  // Army % is separate and stacks on top of every type (leader deployed).
   var STAT_PROFILES = {
+    nerf_mix_sep2026: {
+      name: "Nerf's Mix (Sep 2026, Leader Deployed)",
+      source: "Eric's account, Sep 2026, leader deployed. Typed % are the stat screen; Army % stacks on every type. Still editable.",
+      stats: {
+        typed: typedStats(
+          { atk: 561.56, def: 732.89, hp: 616.72 },
+          { atk: 956.81, def: 629.61, hp: 676.09 },
+          { atk: 1287.48, def: 654.67, hp: 848.63 }
+        ),
+        army: { atk: 609.7, def: 541.7, hp: 864.16 },
+        bonuses: noBonuses()
+      }
+    },
+    nerf_cav_blast_jun2026: {
+      name: "Nerf's Cav Blast (Jun 2026, Leader Deployed)",
+      source: "Eric's account, Jun 2026, leader deployed. Cavalry is the blast line. Infantry and Ranged keep his June mix baseline (Inf 633.35/647.48/566.17, Rng 630.16/560.14/547.87), not a second blast build.",
+      stats: {
+        typed: typedStats(
+          { atk: 633.35, def: 647.48, hp: 566.17 },
+          { atk: 630.16, def: 560.14, hp: 547.87 },
+          { atk: 1421.21, def: 671.16, hp: 803.07 }
+        ),
+        army: { atk: 385.5, def: 475.7, hp: 661.4 },
+        bonuses: noBonuses()
+      }
+    },
+    neutral_equal: {
+      name: 'Neutral / Equal (300% all)',
+      source: 'Equal ATK, DEF and HP on Infantry, Ranged and Cavalry for a clean comparison. Not a real account.',
+      stats: { typed: typedAll(300, 300, 300), army: { atk: 0, def: 0, hp: 0 }, bonuses: noBonuses() }
+    },
     eric_cav_base: {
-      name: "Eric — Cav (base)",
+      name: 'Eric — Cav (base, Oct 2025)',
       source: 'chat 09 stat screenshot: Cav ATK +367.01%, DEF +355.15%, HP +414.89%',
       stats: { typed: { inf: { atk: 0, def: 0, hp: 0 }, rng: { atk: 0, def: 0, hp: 0 }, cav: { atk: 367.01, def: 355.15, hp: 414.89 }, siege: { atk: 0, def: 0, hp: 0 } }, army: { atk: 0, def: 0, hp: 0 }, bonuses: noBonuses() }
     },
     eric_cav_event: {
-      name: "Eric — Cav (event buffs)",
+      name: 'Eric — Cav (event buffs, Oct 2025)',
       source: 'chat 09 stat screenshot: Cav ATK +1153.83%, DEF +589.36%, HP +578.3%',
       stats: { typed: { inf: { atk: 0, def: 0, hp: 0 }, rng: { atk: 0, def: 0, hp: 0 }, cav: { atk: 1153.83, def: 589.36, hp: 578.3 }, siege: { atk: 0, def: 0, hp: 0 } }, army: { atk: 0, def: 0, hp: 0 }, bonuses: noBonuses() }
     },
@@ -50,14 +96,16 @@
     { key: '2.375m', label: '2.375M (full rally)', n: 2375000 }
   ];
 
-  // Inf : Ranged : Cav
+  // Inf : Rng : Cav. 569 is 5+6+9 = 20 parts → 25% / 30% / 45%.
   var COMPOSITIONS = [
     { key: 'inf', label: 'Pure Inf', ratio: { inf: 1, rng: 0, cav: 0 } },
     { key: 'rng', label: 'Pure Ranged', ratio: { inf: 0, rng: 1, cav: 0 } },
     { key: 'cav', label: 'Pure Cav', ratio: { inf: 0, rng: 0, cav: 1 } },
-    { key: '311', label: '311 (3:1:1)', ratio: { inf: 3, rng: 1, cav: 1 } },
-    { key: '424', label: '424 (4:2:4)', ratio: { inf: 4, rng: 2, cav: 4 } },
-    { key: '442', label: '442 (4:4:2)', ratio: { inf: 4, rng: 4, cav: 2 } }
+    { key: '311', label: '311 · 3 : 1 : 1', ratio: { inf: 3, rng: 1, cav: 1 } },
+    { key: '424', label: '424 · 4 : 2 : 4', ratio: { inf: 4, rng: 2, cav: 4 } },
+    { key: '442', label: '442 · 4 : 4 : 2', ratio: { inf: 4, rng: 4, cav: 2 } },
+    { key: '569', label: '569 · 5 : 6 : 9 (25% / 30% / 45%)', ratio: { inf: 5, rng: 6, cav: 9 } },
+    { key: '203050', label: '20/30/50 Walkback · 20 : 30 : 50', ratio: { inf: 20, rng: 30, cav: 50 } }
   ];
 
   var TIER_MIXES = [
@@ -92,19 +140,37 @@
     return t;
   }
 
+  function cavBlastTroops() {
+    var t = emptyTroops();
+    t.cav[5] = 1425000; t.cav[4] = 949990; t.inf[1] = 5; t.rng[1] = 5;
+    return t;
+  }
+
   // Ready-made rallies and traps.
   var ARMY_PRESETS = [
     {
-      key: 'eric_cav_blast', side: 'attacker', name: "Eric's Cav Blast (event)",
-      note: '2.375M, 60% T5 / 40% T4 Cav + 5 T1 Inf and 5 T1 Ranged buffers in Ranged Phalanx so the enemy hits the buffers first (wiki lineup tip). T1 buffers walk faster than T5 Cav, so they never slow the march.',
-      formation: 'rng_phalanx', profile: 'eric_cav_event',
-      build: function () { var t = emptyTroops(); t.cav[5] = 1425000; t.cav[4] = 949990; t.inf[1] = 5; t.rng[1] = 5; return t; }
+      key: 'nerf_mix_sep2026', side: 'attacker', name: "Nerf's Mix (Sep 2026)",
+      note: '2.375M full rally · 569 (25% Inf / 30% Rng / 45% Cav) · 60% T5 / 40% T4.',
+      formation: 'cav_phalanx', profile: 'nerf_mix_sep2026',
+      build: function () { return buildArmy(2375000, { inf: 5, rng: 6, cav: 9 }, { 5: 0.6, 4: 0.4 }); }
     },
     {
-      key: 'eric_cav_blast_base', side: 'attacker', name: "Eric's Cav Blast (base stats)",
-      note: 'Same rally with base (non-event) Cav stats.',
+      key: 'nerf_cav_blast_jun2026', side: 'attacker', name: "Nerf's Cav Blast (Jun 2026)",
+      note: '2.375M Cav + 5 T1 Inf and 5 T1 Ranged buffers in Ranged Phalanx. Inf and Ranged stay on the June mix baseline.',
+      formation: 'rng_phalanx', profile: 'nerf_cav_blast_jun2026',
+      build: cavBlastTroops
+    },
+    {
+      key: 'eric_cav_blast', side: 'attacker', name: "Eric's Cav Blast (event, Oct 2025)",
+      note: '2.375M, 60% T5 / 40% T4 Cav + 5 T1 Inf and 5 T1 Ranged buffers in Ranged Phalanx so the enemy hits the buffers first (wiki lineup tip). T1 buffers walk faster than T5 Cav, so they never slow the march. Oct 2025 event Cav stats.',
+      formation: 'rng_phalanx', profile: 'eric_cav_event',
+      build: cavBlastTroops
+    },
+    {
+      key: 'eric_cav_blast_base', side: 'attacker', name: "Eric's Cav Blast (base stats, Oct 2025)",
+      note: 'Same rally with base (non-event) Oct 2025 Cav stats.',
       formation: 'rng_phalanx', profile: 'eric_cav_base',
-      build: function () { var t = emptyTroops(); t.cav[5] = 1425000; t.cav[4] = 949990; t.inf[1] = 5; t.rng[1] = 5; return t; }
+      build: cavBlastTroops
     },
     { key: 'inf_trap', side: 'defender', name: 'Inf Trap 2M (Inf Phalanx)', formation: 'inf_phalanx', profile: 'example_trap_400', build: function () { return buildArmy(2000000, { inf: 1 }, { 5: 0.6, 4: 0.4 }); } },
     { key: 'rng_trap', side: 'defender', name: 'Ranged Trap 2M (Ranged Phalanx)', formation: 'rng_phalanx', profile: 'example_trap_400', build: function () { return buildArmy(2000000, { rng: 1 }, { 5: 0.6, 4: 0.4 }); } },
@@ -112,7 +178,17 @@
     { key: '424_trap', side: 'defender', name: '424 Trap 2M (Cav Wedge)', formation: 'cav_wedge', profile: 'example_trap_400', build: function () { return buildArmy(2000000, { inf: 4, rng: 2, cav: 4 }, { 5: 0.6, 4: 0.4 }); } }
   ];
 
-  var api = { STAT_PROFILES: STAT_PROFILES, SIZES: SIZES, COMPOSITIONS: COMPOSITIONS, TIER_MIXES: TIER_MIXES, ARMY_PRESETS: ARMY_PRESETS, buildArmy: buildArmy };
+  var api = {
+    RATIO_ORDER: RATIO_ORDER,
+    DEFAULT_ATTACKER_PROFILE: DEFAULT_ATTACKER_PROFILE,
+    DEFAULT_ATTACKER_PRESET: DEFAULT_ATTACKER_PRESET,
+    STAT_PROFILES: STAT_PROFILES,
+    SIZES: SIZES,
+    COMPOSITIONS: COMPOSITIONS,
+    TIER_MIXES: TIER_MIXES,
+    ARMY_PRESETS: ARMY_PRESETS,
+    buildArmy: buildArmy
+  };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.OnlyLordsPresets = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -4,15 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b0d12">
-<title>OnlyLords — Nerf's Warbook · Rally Simulator</title>
-<meta name="description" content="OnlyLords rally simulator for Lords Mobile: transparent, tunable battle approximation with infirmary wounded vs reds.">
+<title>OnlyLords — Nerf'd Warbook · Rally Simulator</title>
+<meta name="description" content="OnlyLords rally simulator for Lords Mobile: Nerf's 2026 war presets and an attacker wounded/dead estimate calibrated to real reports.">
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
 <header class="top">
   <a class="back" href="../">← Back to Warbook Home</a>
-  <div class="brand"><span class="logo">⚔</span><div><h1>OnlyLords</h1><p>Nerf's Warbook · Rally Simulator <span class="ver">model v1.0</span></p></div></div>
+  <div class="brand"><img class="logo-img" src="./assets/nerfd-warbook-logo.jpg" alt="Nerf'd Warbook knight" width="44" height="44"><div><h1>OnlyLords</h1><p>Nerf'd Warbook · Rally Simulator <span class="ver">model v1.1</span></p></div></div>
   <nav class="tabs" role="tablist">
     <button class="tab active" data-tab="sim" role="tab">Simulator</button>
     <button class="tab" data-tab="walk" role="tab">Walk Time</button>
@@ -21,6 +21,9 @@
 </header>
 
 <main>
+  <div class="banner-wrap">
+    <img class="banner" src="./assets/nerfd-warbook-banner.jpg" alt="Knight with a flaming spear riding under a purple Nerf's Warbook banner" width="1024" height="357">
+  </div>
   <!-- ================= SIMULATOR ================= -->
   <section id="tab-sim" class="tabpane active">
     <div class="sides">
@@ -29,10 +32,11 @@
     </div>
 
     <details class="card assumptions" id="assumptions">
-      <summary>⚙ Model Assumptions (v1.0 — Calibrate with Real Reports)</summary>
+      <summary id="assumptions-summary">⚙ Model Assumptions (v1.1 — 60% wounded / 40% dead estimate)</summary>
       <div id="params"></div>
     </details>
 
+    <p id="split-note" class="split-note"></p>
     <div class="runbar">
       <button id="run" class="btn primary big">⚔ Simulate</button>
       <button id="swap-sides" class="btn">⇄ Swap sides</button>
@@ -102,7 +106,7 @@
 </dialog>
 
 <footer class="foot">
-  <p>OnlyLords is a fan tool. Not affiliated with IGG. Combat math is an approximation — IGG doesn't publish the formula. Manual input only: no game hooking, no account automation.</p>
+  <p>OnlyLords is a fan tool. Not affiliated with IGG. Combat math and the attacker wounded/dead split are estimates calibrated to real reports — not IGG's hidden formula. Manual input only: no game hooking, no account automation.</p>
 </footer>
 
 <script src="./js/battle-engine.js"></script>
