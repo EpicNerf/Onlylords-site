@@ -121,7 +121,9 @@ test('walkback when the rally cannot clear the defender in time', () => {
 });
 
 test('deterministic, repeatable output', () => {
-  const input = { attacker: { troops: P.ARMY_PRESETS[0].build(), formation: 'rng_phalanx', stats: P.STAT_PROFILES.eric_cav_event.stats }, defender: { troops: P.ARMY_PRESETS[5].build(), formation: 'cav_wedge', stats: stats(400), infirmaryCapacity: 800000, currentWounded: 100000 } };
+  const att = P.ARMY_PRESETS.find((p) => p.key === 'nerf_mix_sep2026');
+  const def = P.ARMY_PRESETS.find((p) => p.key === '424_trap');
+  const input = { attacker: { troops: att.build(), formation: att.formation, stats: P.STAT_PROFILES[att.profile].stats }, defender: { troops: def.build(), formation: 'cav_wedge', stats: stats(400), infirmaryCapacity: 800000, currentWounded: 100000 } };
   const a = JSON.stringify(E.simulate(input)), b = JSON.stringify(E.simulate(JSON.parse(JSON.stringify(input))));
   assert.equal(a, b);
   const s1 = JSON.stringify(E.sweepFormations(input)), s2 = JSON.stringify(E.sweepFormations(input));
@@ -131,12 +133,161 @@ test('deterministic, repeatable output', () => {
 
 test('presets: sizes are exact, Eric cav stats match the recovered screenshot', () => {
   for (const p of P.ARMY_PRESETS) { const t = p.build(); const n = E.totalTroops(t); assert.ok(n > 0, p.key); }
-  assert.equal(E.totalTroops(P.ARMY_PRESETS[0].build()), 2375000);
+  const blast = P.ARMY_PRESETS.find((p) => p.key === 'eric_cav_blast');
+  assert.equal(E.totalTroops(blast.build()), 2375000);
   assert.equal(E.totalTroops(P.buildArmy(2375000, { inf: 4, rng: 2, cav: 4 }, { 5: 0.6, 4: 0.4 })), 2375000);
   const t424 = P.buildArmy(1000000, { inf: 4, rng: 2, cav: 4 }, { 5: 1 });
   assert.equal(t424.inf[5], 400000); assert.equal(t424.rng[5], 200000); assert.equal(t424.cav[5], 400000);
   assert.equal(P.STAT_PROFILES.eric_cav_base.stats.typed.cav.atk, 367.01);
   assert.equal(P.STAT_PROFILES.eric_cav_event.stats.typed.cav.atk, 1153.83);
+});
+
+function near(actual, expected) {
+  assert.ok(Math.abs(actual - expected) < 1e-6, actual + ' vs ' + expected);
+}
+
+test("2026 leader-deployed stat presets and Inf : Rng : Cav ratios", () => {
+  assert.equal(P.RATIO_ORDER, 'Inf : Rng : Cav');
+  assert.equal(P.DEFAULT_ATTACKER_PROFILE, 'nerf_mix_sep2026');
+  assert.equal(P.DEFAULT_ATTACKER_PRESET, 'nerf_mix_sep2026');
+
+  const mix = P.STAT_PROFILES.nerf_mix_sep2026;
+  assert.equal(mix.stats.typed.inf.atk, 561.56);
+  assert.equal(mix.stats.typed.inf.def, 732.89);
+  assert.equal(mix.stats.typed.inf.hp, 616.72);
+  assert.equal(mix.stats.typed.rng.atk, 956.81);
+  assert.equal(mix.stats.typed.rng.def, 629.61);
+  assert.equal(mix.stats.typed.rng.hp, 676.09);
+  assert.equal(mix.stats.typed.cav.atk, 1287.48);
+  assert.equal(mix.stats.typed.cav.def, 654.67);
+  assert.equal(mix.stats.typed.cav.hp, 848.63);
+  assert.equal(mix.stats.army.atk, 609.7);
+  assert.equal(mix.stats.army.def, 541.7);
+  assert.equal(mix.stats.army.hp, 864.16);
+  const mixEff = E.effectiveBonuses(mix.stats);
+  near(mixEff.inf.atk, 1171.26);
+  near(mixEff.inf.def, 1274.59);
+  near(mixEff.inf.hp, 1480.88);
+  near(mixEff.rng.atk, 1566.51);
+  near(mixEff.cav.atk, 1897.18);
+  near(mixEff.cav.hp, 1712.79);
+
+  const blast = P.STAT_PROFILES.nerf_cav_blast_jun2026;
+  assert.equal(blast.stats.typed.cav.atk, 1421.21);
+  assert.equal(blast.stats.typed.cav.def, 671.16);
+  assert.equal(blast.stats.typed.cav.hp, 803.07);
+  assert.equal(blast.stats.typed.inf.atk, 633.35);
+  assert.equal(blast.stats.typed.inf.def, 647.48);
+  assert.equal(blast.stats.typed.inf.hp, 566.17);
+  assert.equal(blast.stats.typed.rng.atk, 630.16);
+  assert.equal(blast.stats.typed.rng.def, 560.14);
+  assert.equal(blast.stats.typed.rng.hp, 547.87);
+  assert.equal(blast.stats.army.atk, 385.5);
+  assert.equal(blast.stats.army.def, 475.7);
+  assert.equal(blast.stats.army.hp, 661.4);
+  near(E.effectiveBonuses(blast.stats).cav.atk, 1806.71);
+  assert.match(blast.source, /June mix baseline/);
+
+  const neutral = P.STAT_PROFILES.neutral_equal;
+  for (const ty of ['inf', 'rng', 'cav']) {
+    assert.equal(neutral.stats.typed[ty].atk, 300);
+    assert.equal(neutral.stats.typed[ty].def, 300);
+    assert.equal(neutral.stats.typed[ty].hp, 300);
+  }
+  assert.equal(neutral.stats.army.atk, 0);
+
+  const c569 = P.COMPOSITIONS.find((c) => c.key === '569');
+  const walk = P.COMPOSITIONS.find((c) => c.key === '203050');
+  assert.equal(c569.label.includes('5 : 6 : 9'), true);
+  assert.equal(walk.label.includes('20/30/50'), true);
+  assert.equal(P.COMPOSITIONS.some((c) => c.key === '311'), true);
+  assert.equal(P.COMPOSITIONS.some((c) => c.key === '424'), true);
+  assert.equal(P.COMPOSITIONS.some((c) => c.key === '442'), true);
+
+  const t569 = P.buildArmy(2000000, c569.ratio, { 5: 1 });
+  assert.equal(t569.inf[5], 500000);
+  assert.equal(t569.rng[5], 600000);
+  assert.equal(t569.cav[5], 900000);
+  assert.equal(E.totalTroops(t569), 2000000);
+
+  const rally = P.ARMY_PRESETS.find((p) => p.key === 'nerf_mix_sep2026');
+  assert.equal(rally.profile, 'nerf_mix_sep2026');
+  const troops = rally.build();
+  assert.equal(E.totalTroops(troops), 2375000);
+  assert.equal(E.typeTotal(troops, 'inf'), 593750);
+  assert.equal(E.typeTotal(troops, 'rng'), 712500);
+  assert.equal(E.typeTotal(troops, 'cav'), 1068750);
+
+  const tWalk = P.buildArmy(1000000, walk.ratio, { 4: 1 });
+  assert.equal(tWalk.inf[4], 200000);
+  assert.equal(tWalk.rng[4], 300000);
+  assert.equal(tWalk.cav[4], 500000);
+  assert.equal(E.totalTroops(tWalk), 1000000);
+
+  const jun = P.ARMY_PRESETS.find((p) => p.key === 'nerf_cav_blast_jun2026');
+  assert.equal(jun.profile, 'nerf_cav_blast_jun2026');
+  assert.equal(E.totalTroops(jun.build()), 2375000);
+});
+
+test('attacker wounded/dead split is a 60/40 estimate calibrated to Eric rally reports', () => {
+  assert.equal(E.DEFAULT_PARAMS.attackerWoundedPct, 60);
+  assert.equal(E.VERSION, '1.1');
+
+  // Report 1: 225,600 wounded vs 150,400 dead = 60.0% / 40.0%.
+  const report1 = E.emptyTroops();
+  report1.inf[4] = 376000;
+  const s1 = E.splitCasualtiesByPct(report1, 60);
+  assert.equal(s1.woundedTotal, 225600);
+  assert.equal(s1.deadTotal, 150400);
+  assert.equal(s1.wounded.inf[4], 225600);
+  assert.equal(s1.dead.inf[4], 150400);
+  assert.equal(s1.woundedTotal + s1.deadTotal, 376000);
+
+  // Report 2: 808,792 wounded vs 548,169 dead = 59.6% / 40.4%. Default stays the 60/40 round figure.
+  const wounded2 = 808792, dead2 = 548169, total2 = wounded2 + dead2;
+  assert.equal(total2, 1356961);
+  assert.ok(Math.abs(wounded2 / total2 * 100 - 59.6) < 0.05);
+  assert.ok(Math.abs(dead2 / total2 * 100 - 40.4) < 0.05);
+  const report2 = E.emptyTroops();
+  report2.cav[5] = total2;
+  const s2 = E.splitCasualtiesByPct(report2, E.DEFAULT_PARAMS.attackerWoundedPct);
+  assert.equal(s2.woundedTotal, Math.round(total2 * 60 / 100));
+  assert.equal(s2.deadTotal, total2 - s2.woundedTotal);
+  assert.ok(Math.abs(s2.woundedTotal / total2 * 100 - 59.6) < 0.5);
+
+  // Largest remainder keeps every cell and the total consistent, including an awkward 60% of 3.
+  const odd = E.emptyTroops();
+  odd.inf[5] = 1; odd.rng[5] = 1; odd.cav[5] = 1;
+  const sOdd = E.splitCasualtiesByPct(odd, 60);
+  assert.equal(sOdd.woundedTotal, 2);
+  assert.equal(sOdd.deadTotal, 1);
+  for (const ty of ['inf', 'rng', 'cav']) assert.equal(sOdd.wounded[ty][5] + sOdd.dead[ty][5], 1);
+
+  const none = E.splitCasualtiesByPct(report1, 0);
+  assert.equal(none.woundedTotal, 0);
+  assert.equal(none.deadTotal, 376000);
+  const all = E.splitCasualtiesByPct(report1, 100);
+  assert.equal(all.woundedTotal, 376000);
+  assert.equal(all.deadTotal, 0);
+
+  const sim = E.simulate({ attacker: pure('cav', 500000, 300), defender: pure('inf', 800000, 300, { infirmaryCapacity: 1e6 }) });
+  assert.equal(sim.attacker.wounded + sim.attacker.dead, sim.attacker.losses.total);
+  assert.equal(sim.attacker.casualtySplit.woundedTotal, sim.attacker.wounded);
+  assert.equal(sim.attacker.casualtySplit.deadTotal, sim.attacker.dead);
+  assert.ok(sim.attacker.losses.total > 0);
+  assert.ok(Math.abs(sim.attacker.wounded / sim.attacker.losses.total - 0.6) < 0.01);
+  let cellW = 0, cellD = 0;
+  for (const ty of E.TYPES) for (const ti of E.TIERS) {
+    cellW += sim.attacker.casualtySplit.wounded[ty][ti];
+    cellD += sim.attacker.casualtySplit.dead[ty][ti];
+    assert.equal(sim.attacker.casualtySplit.wounded[ty][ti] + sim.attacker.casualtySplit.dead[ty][ti], sim.attacker.losses[ty][ti]);
+  }
+  assert.equal(cellW, sim.attacker.wounded);
+  assert.equal(cellD, sim.attacker.dead);
+
+  const allDead = E.simulate({ attacker: pure('cav', 500000), defender: pure('inf', 800000), params: { attackerWoundedPct: 0 } });
+  assert.equal(allDead.attacker.wounded, 0);
+  assert.equal(allDead.attacker.dead, allDead.attacker.losses.total);
 });
 
 test('walk time: slowest troop sets march speed; Cav filler flagged vs Inf-speed fillers', () => {

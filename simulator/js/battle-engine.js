@@ -1,6 +1,6 @@
 /*!
- * OnlyLords — Nerf's Warbook
- * battle-engine.js  (Model v1.0 — transparent approximation, calibrate with real reports)
+ * OnlyLords — Nerf'd Warbook
+ * battle-engine.js  (Model v1.1 — transparent approximation, calibrate with real reports)
  *
  * IGG does not publish the Lords Mobile battle formula. Everything here is an honest,
  * documented approximation built on verified public data:
@@ -12,6 +12,9 @@
  *   - Lineup (formation) row order: Lords Mobile Wiki "Army Lineup" page.
  *   - Army ATK stacks additively onto typed ATK (chat 12: 1370% + 409% = 1779%).
  *   - Battles last 40 s, 3 s attack cooldown, 1 s first attack -> 14 attack waves.
+ *   - Attacker wounded/dead: two real rally reports from Eric's account
+ *     (225,600 wounded / 150,400 dead = 60/40, and 808,792 / 548,169 ≈ 59.6/40.4).
+ *     Default is 60% wounded / 40% dead. An estimate, not IGG's hidden formula.
  * Every other number is a tunable parameter in DEFAULT_PARAMS.
  *
  * Works as a browser classic <script> (window.OnlyLordsEngine) and as a CommonJS module (Node tests).
@@ -19,7 +22,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.0';
+  var VERSION = '1.1';
   var TYPES = ['inf', 'rng', 'cav', 'siege'];
   var SOLDIERS = ['inf', 'rng', 'cav'];
   var TIERS = [1, 2, 3, 4, 5];
@@ -57,7 +60,7 @@
     damageScale: 1.0,         // global calibration knob for kill speed
     moraleBreakPct: 100,      // attacker retreats once it has lost this % of troops (100 = fights to the end)
     walkbackWarnPct: 60,      // flag walkback risk if attacker losses exceed this %
-    attackerWoundedPct: 0,    // % of attacker losses that come home wounded instead of dead
+    attackerWoundedPct: 60,   // % of attacker losses that come home wounded; the rest are dead. 60/40 estimate from Eric's rally reports.
     woundedPriority: 'proportional' // how infirmary beds are shared across tiers: 'proportional' | 'highTierFirst'
   };
 
@@ -276,6 +279,51 @@
     };
   }
 
+  /**
+   * Split a loss table into wounded vs dead by a wounded percentage.
+   * Largest-remainder rounding keeps wounded + dead equal to losses on every cell and in total.
+   * Rally attackers do not take 100% dead. 60% wounded / 40% dead is an estimate calibrated to
+   * two real reports (225,600/150,400 and 808,792/548,169). Not IGG's hidden server formula.
+   * Wonder and Castle rallies are not separately calibrated — pass a different woundedPct.
+   */
+  function splitCasualtiesByPct(losses, woundedPct) {
+    var pct = clamp(num(woundedPct), 0, 100);
+    var wounded = emptyTroops(), dead = emptyTroops();
+    var total = 0;
+    var cells = [];
+    TYPES.forEach(function (ty) {
+      TIERS.forEach(function (ti) {
+        var l = Math.max(0, Math.round(num(losses && losses[ty] && losses[ty][ti])));
+        total += l;
+        cells.push({ ty: ty, ti: ti, l: l });
+      });
+    });
+    var woundedTotal = Math.round(total * pct / 100);
+    var ratio = total ? woundedTotal / total : 0;
+    var assigned = 0;
+    cells.forEach(function (c) {
+      c.exact = c.l * ratio;
+      c.w = Math.floor(c.exact);
+      assigned += c.w;
+    });
+    var rem = woundedTotal - assigned;
+    cells.slice().sort(function (a, b) { return (b.exact - b.w) - (a.exact - a.w); }).forEach(function (c) {
+      if (rem > 0 && c.w < c.l) { c.w++; rem--; }
+    });
+    cells.forEach(function (c) {
+      wounded[c.ty][c.ti] = c.w;
+      dead[c.ty][c.ti] = c.l - c.w;
+    });
+    return {
+      woundedPct: pct,
+      deadPct: Math.round((100 - pct) * 1000) / 1000,
+      woundedTotal: woundedTotal,
+      deadTotal: total - woundedTotal,
+      wounded: wounded,
+      dead: dead
+    };
+  }
+
   // Which counter relationship does the attacker's main damage type have vs the defender's front?
   function counterAdvantage(attSide, defSide) {
     var dmgType = null, best = -1;
@@ -335,7 +383,7 @@
 
     var attLoss = lossesOf(A), defLoss = lossesOf(D);
     var split = splitWounded(defLoss, input.defender && input.defender.infirmaryCapacity, input.defender && input.defender.currentWounded, params.woundedPriority);
-    var attWoundedTotal = Math.round(attLoss.total * params.attackerWoundedPct / 100);
+    var attSplit = splitCasualtiesByPct(attLoss, params.attackerWoundedPct);
     var attLossPct = attStart ? attLoss.total / attStart * 100 : 0;
     var defLossPct = defStart ? defLoss.total / defStart * 100 : 0;
 
@@ -358,7 +406,7 @@
       endedBy: endedBy,
       roundsFought: roundsFought,
       walkbackRisk: attLossPct >= params.walkbackWarnPct && winner === 'attacker',
-      attacker: { start: attStart, losses: attLoss, lossPct: attLossPct, wounded: attWoundedTotal, dead: attLoss.total - attWoundedTotal, bonuses: A.bonuses, formation: A.formation },
+      attacker: { start: attStart, losses: attLoss, lossPct: attLossPct, wounded: attSplit.woundedTotal, dead: attSplit.deadTotal, casualtySplit: attSplit, bonuses: A.bonuses, formation: A.formation },
       defender: { start: defStart, losses: defLoss, lossPct: defLossPct, infirmary: split, bonuses: D.bonuses, formation: D.formation },
       counter: counterAdvantage(A, D),
       log: log
@@ -423,7 +471,7 @@
     DEFAULT_PARAMS: DEFAULT_PARAMS,
     emptyTroops: emptyTroops, normalizeTroops: normalizeTroops, totalTroops: totalTroops, typeTotal: typeTotal,
     effectiveBonuses: effectiveBonuses, counterMultiplier: function (a, t, p) { return counterMultiplier(a, t, mergeParams(p)); },
-    splitWounded: splitWounded, simulate: simulate, sweepFormations: sweepFormations,
+    splitWounded: splitWounded, splitCasualtiesByPct: splitCasualtiesByPct, simulate: simulate, sweepFormations: sweepFormations,
     slowestSpeed: slowestSpeed, classifyMarches: classifyMarches, mergeParams: mergeParams
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
