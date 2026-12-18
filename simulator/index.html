@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d12">
+<title>OnlyLords — Nerf's Warbook · Rally Simulator</title>
+<meta name="description" content="OnlyLords rally simulator for Lords Mobile: transparent, tunable battle approximation with infirmary wounded vs reds.">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<header class="top">
+  <a class="back" href="../">← Back to Warbook Home</a>
+  <div class="brand"><span class="logo">⚔</span><div><h1>OnlyLords</h1><p>Nerf's Warbook · Rally Simulator <span class="ver">model v1.0</span></p></div></div>
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="sim" role="tab">Simulator</button>
+    <button class="tab" data-tab="walk" role="tab">Walk Time</button>
+    <button class="tab" data-tab="calib" role="tab">Calibration</button>
+  </nav>
+</header>
+
+<main>
+  <!-- ================= SIMULATOR ================= -->
+  <section id="tab-sim" class="tabpane active">
+    <div class="sides">
+      <div class="side card" id="side-attacker" data-side="attacker"></div>
+      <div class="side card" id="side-defender" data-side="defender"></div>
+    </div>
+
+    <details class="card assumptions" id="assumptions">
+      <summary>⚙ Model Assumptions (v1.0 — Calibrate with Real Reports)</summary>
+      <div id="params"></div>
+    </details>
+
+    <div class="runbar">
+      <button id="run" class="btn primary big">⚔ Simulate</button>
+      <button id="swap-sides" class="btn">⇄ Swap sides</button>
+    </div>
+
+    <div id="results" class="card results hidden"></div>
+  </section>
+
+  <!-- ================= WALK TIME ================= -->
+  <section id="tab-walk" class="tabpane">
+    <div class="card">
+      <h2>Walk-Time / Filler-Speed Reader</h2>
+      <p class="muted">A march moves at the speed of its <b>slowest troop</b>. Grab each filler's <b>initial</b> walk timer and tile distance right when it launches (carpets change the remaining time). Fillers that forgot the +1 Inf buffer walk way faster — that's your tell.</p>
+      <div class="grid2">
+        <label>Reference march (optional) — tiles<input id="ref-tiles" inputmode="decimal" placeholder="e.g. 120"></label>
+        <label>Reference walk time (m:ss or sec)<input id="ref-time" placeholder="e.g. 1:45"></label>
+        <label class="span2">Reference march's slowest troop
+          <select id="ref-troop"></select>
+        </label>
+      </div>
+      <p class="muted small">Same Travel Speed % for the reference and the fillers works best (e.g. a guildmate in standard war gear). Leave the reference blank to compare against the fastest filler.</p>
+      <div id="marches"></div>
+      <div class="row"><button id="add-march" class="btn">+ Add march</button><button id="clear-marches" class="btn ghost">Clear</button></div>
+      <div id="walk-out"></div>
+    </div>
+    <div class="card">
+      <h3>Base speeds (lower = faster)</h3>
+      <div id="speed-table"></div>
+      <p class="muted small">Source: Lords Mobile Wiki troop attributes. T5 Inf is ~59% slower than T5 Cav; T4 Inf is ~54% slower than T4 Cav.</p>
+    </div>
+  </section>
+
+  <!-- ================= CALIBRATION ================= -->
+  <section id="tab-calib" class="tabpane">
+    <div class="card">
+      <h2>Calibration Log</h2>
+      <p class="muted">Every real battle report you log here (next to what the simulator predicted) helps tune the model. Entries save in this browser. Export the JSON and send it over so we can fit the weights to real guild data.</p>
+      <div class="row wrap">
+        <button id="calib-rescore" class="btn">↻ Re-score with current settings</button>
+        <button id="calib-export" class="btn">⬇ Export JSON</button>
+        <label class="btn file">⬆ Import JSON<input type="file" id="calib-import" accept="application/json,.json" hidden></label>
+        <button id="calib-clear" class="btn ghost danger">Clear log</button>
+      </div>
+      <div id="calib-summary"></div>
+      <div id="calib-list"></div>
+    </div>
+  </section>
+</main>
+
+<dialog id="log-dialog">
+  <form method="dialog" id="log-form">
+    <h3>Log the real battle report</h3>
+    <p class="muted small">Prediction from the current run is saved with it. Leave unknown fields blank.</p>
+    <label>Label<input name="label" placeholder="e.g. Cav blast on [JaU] trap"></label>
+    <label>Real result
+      <select name="actualWinner"><option value="">—</option><option value="attacker">Attacker won</option><option value="defender">Walkback / attacker lost</option></select>
+    </label>
+    <div class="grid2">
+      <label>Attacker losses<input name="actualAttLoss" inputmode="decimal"></label>
+      <label>Defender losses (total)<input name="actualDefLoss" inputmode="decimal"></label>
+      <label>Defender wounded<input name="actualDefWounded" inputmode="decimal"></label>
+      <label>Defender dead (reds)<input name="actualDefDead" inputmode="decimal"></label>
+    </div>
+    <label>Notes<textarea name="notes" rows="2" placeholder="heroes, familiars, anything odd"></textarea></label>
+    <div class="row end"><button value="cancel" class="btn ghost">Cancel</button><button value="save" class="btn primary">Save</button></div>
+  </form>
+</dialog>
+
+<footer class="foot">
+  <p>OnlyLords is a fan tool. Not affiliated with IGG. Combat math is an approximation — IGG doesn't publish the formula. Manual input only: no game hooking, no account automation.</p>
+</footer>
+
+<script src="./js/battle-engine.js"></script>
+<script src="./js/presets.js"></script>
+<script src="./js/app.js"></script>
+</body>
+</html>

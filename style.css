@@ -26,3 +26,35 @@ body {
     border-radius: 10px;
     box-shadow: 0 0 10px rgba(0, 0, 0, 0.2);
 }
+
+.cta {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    width: min(420px, calc(100% - 32px));
+    min-height: 56px;
+    margin: 8px 16px 4px;
+    padding: 14px 24px;
+    background: linear-gradient(180deg, #3a2260 0%, #140c1e 100%);
+    color: #f5d48b;
+    text-decoration: none;
+    font-weight: 700;
+    font-size: 1.15rem;
+    letter-spacing: 0.03em;
+    border: 2px solid #e3b35a;
+    border-radius: 12px;
+    box-shadow: 0 0 15px rgba(0, 0, 0, 0.35);
+}
+
+.cta:hover,
+.cta:focus-visible {
+    background: linear-gradient(180deg, #4a2c78 0%, #1c1028 100%);
+    color: #fff6d8;
+    outline: 3px solid #e3b35a;
+    outline-offset: 3px;
+}
+
+.cta:active {
+    transform: translateY(1px);
+}
