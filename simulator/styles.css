@@ -121,3 +121,22 @@ dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);bo
 dialog::backdrop{background:rgba(0,0,0,.6)}
 .foot{max-width:1100px;margin:0 auto;padding:10px 14px 90px;color:var(--muted);font-size:.75rem}
 .toast{position:fixed;left:50%;bottom:80px;transform:translateX(-50%);background:#2a2112;border:1px solid var(--gold);color:var(--gold2);padding:8px 14px;border-radius:10px;z-index:50;font-weight:600}
+/* heroes & armaments */
+.heroes-panel h2{color:var(--gold2)}
+.heroes-panel textarea{min-height:72px;resize:vertical}
+.check{display:flex;gap:8px;align-items:flex-start;margin:8px 0;color:var(--text);font-size:.88rem}
+.check input{width:auto;min-height:auto;margin-top:3px}
+.lineup-slots{display:grid;gap:8px;margin-top:10px}
+.slot{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px}
+.slot .slothead{display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:6px}
+.slot .slothead b{color:var(--gold2);white-space:nowrap}
+.slot .slothead select{flex:1;min-width:0}
+.arm-badge{display:inline-block;margin-top:4px;padding:4px 8px;border-radius:8px;border:1px solid #5a4520;background:#2a2112;color:var(--gold2);font-size:.78rem}
+.arm-edit{margin-top:8px;border-top:1px solid var(--line);padding-top:8px}
+.arm-row{display:grid;grid-template-columns:1.6fr .8fr auto;gap:6px;align-items:end;margin:4px 0}
+.arm-row label{margin:0}
+.hero-roster{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.hero-chip{border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:999px;padding:6px 10px;font:inherit;font-size:.8rem;cursor:pointer}
+.hero-chip.on{border-color:var(--gold);color:var(--gold2);background:#2a2112}
+.suggest-list{margin:8px 0 0;padding-left:18px}
+.suggest-list li{margin:4px 0}
