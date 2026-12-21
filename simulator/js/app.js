@@ -1,9 +1,9 @@
 /*!
- * OnlyLords — app.js (UI). Depends on battle-engine.js and presets.js.
+ * OnlyLords — app.js (UI). Depends on battle-engine.js, presets.js, and heroes.js.
  */
 (function () {
   'use strict';
-  var E = window.OnlyLordsEngine, P = window.OnlyLordsPresets;
+  var E = window.OnlyLordsEngine, P = window.OnlyLordsPresets, H = window.OnlyLordsHeroes;
   var STORE_KEY = 'onlylords.v2.state', CALIB_KEY = 'onlylords.v1.calibration';
   var TYPES = E.TYPES, TIERS = E.TIERS, TN = E.TYPE_NAMES;
   var SHORT = { inf: 'Inf', rng: 'Rng', cav: 'Cav', siege: 'Siege' };
@@ -47,15 +47,28 @@
       attacker: { troops: mix.build(), formation: mix.formation, stats: clone(P.STAT_PROFILES[mix.profile].stats), statProfile: mix.profile, armyPreset: mix.key, label: mix.name + ' — ' + mix.note },
       defender: { troops: trap.build(), formation: trap.formation, stats: clone(P.STAT_PROFILES[trap.profile].stats), statProfile: trap.profile, armyPreset: trap.key, label: trap.name, infirmaryCapacity: 800000, currentWounded: 0 },
       params: clone(E.DEFAULT_PARAMS),
-      walk: { refTiles: '', refTime: '', refTroop: 'cav-5', marches: [{ label: 'Filler 1', tiles: '', time: '' }, { label: 'Filler 2', tiles: '', time: '' }] }
+      walk: { refTiles: '', refTime: '', refTroop: 'cav-5', marches: [{ label: 'Filler 1', tiles: '', time: '' }, { label: 'Filler 2', tiles: '', time: '' }] },
+      rally: H.defaultRallyState()
     };
   }
   var state = lsGet(STORE_KEY, null);
   if (!state || !state.attacker || !state.defender) state = defaultState();
   state.params = E.mergeParams(state.params);
   if (!state.walk) state.walk = defaultState().walk;
+  if (!state.rally) state.rally = H.defaultRallyState();
+  if (!Array.isArray(state.rally.roster)) state.rally.roster = [];
+  if (!Array.isArray(state.rally.lineup) || state.rally.lineup.length !== 5) {
+    var kept = (state.rally.lineup || []).slice(0, 5);
+    while (kept.length < 5) kept.push('');
+    state.rally.lineup = kept;
+  }
+  if (state.rally.includeHeroSkills == null) state.rally.includeHeroSkills = true;
+  if (state.rally.boostInfoIncludesHeroSkills == null) state.rally.boostInfoIncludesHeroSkills = false;
   var saveTimer = null;
-  function save() { clearTimeout(saveTimer); saveTimer = setTimeout(function () { lsSet(STORE_KEY, state); }, 250); }
+  function saveNow() { clearTimeout(saveTimer); saveTimer = null; lsSet(STORE_KEY, state); }
+  function save() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 250); }
+  window.addEventListener('pagehide', saveNow);
+  window.addEventListener('beforeunload', saveNow);
   var lastInput = null, lastResult = null;
 
   // ---------- tabs ----------
@@ -144,9 +157,11 @@
     var s = state[side], el = $('#side-' + side);
     $('[data-total]', el).textContent = fmt(E.totalTroops(s.troops)) + ' troops';
     TYPES.forEach(function (ty) { var c = $('[data-sum="' + ty + '"]', el); if (c) c.textContent = compact(E.typeTotal(s.troops, ty)); });
-    var eff = E.effectiveBonuses(s.stats);
+    var statsForEff = s.stats;
+    if (side === 'attacker') statsForEff = attackerStatsForSim();
+    var eff = E.effectiveBonuses(statsForEff);
     var effEl = $('[data-eff]', el);
-    if (effEl) effEl.innerHTML = 'Effective totals used by the engine: ' + E.SOLDIERS.map(function (ty) { return '<span class="dot ' + ty + '"></span>' + SHORT[ty] + ' <b>' + eff[ty].atk.toFixed(0) + '/' + eff[ty].def.toFixed(0) + '/' + eff[ty].hp.toFixed(0) + '</b>'; }).join(' · ') + ' <span class="muted">(ATK/DEF/HP %)</span>';
+    if (effEl) effEl.innerHTML = 'Effective totals used by the engine: ' + E.SOLDIERS.map(function (ty) { return '<span class="dot ' + ty + '"></span>' + SHORT[ty] + ' <b>' + eff[ty].atk.toFixed(0) + '/' + eff[ty].def.toFixed(0) + '/' + eff[ty].hp.toFixed(0) + '</b>'; }).join(' · ') + ' <span class="muted">(ATK/DEF/HP %)</span>' + (side === 'attacker' && selectedLineupHeroes().length ? ' <span class="muted">· includes selected heroes and Armaments</span>' : '');
     var beds = $('[data-beds]', el);
     if (beds) {
       var open = Math.max(0, parseNum(s.infirmaryCapacity) - parseNum(s.currentWounded));
@@ -290,9 +305,23 @@
   }
 
   // ---------- run ----------
+  function selectedLineupHeroes() {
+    return H.lineupHeroes(state.rally.roster, state.rally.lineup);
+  }
+  function heroSimOpts() {
+    return {
+      includeHeroSkills: !!state.rally.includeHeroSkills && !state.rally.boostInfoIncludesHeroSkills,
+      boostInfoIncludesHeroSkills: !!state.rally.boostInfoIncludesHeroSkills
+    };
+  }
+  function attackerStatsForSim() {
+    var heroes = selectedLineupHeroes();
+    if (!heroes.length) return clone(state.attacker.stats);
+    return H.applyLineupToStats(state.attacker.stats, heroes, heroSimOpts()).stats;
+  }
   function buildInput() {
     return {
-      attacker: { troops: clone(state.attacker.troops), formation: state.attacker.formation, stats: clone(state.attacker.stats) },
+      attacker: { troops: clone(state.attacker.troops), formation: state.attacker.formation, stats: attackerStatsForSim() },
       defender: { troops: clone(state.defender.troops), formation: state.defender.formation, stats: clone(state.defender.stats), infirmaryCapacity: parseNum(state.defender.infirmaryCapacity), currentWounded: parseNum(state.defender.currentWounded) },
       params: clone(state.params)
     };
@@ -580,8 +609,234 @@
   $('#clear-marches').addEventListener('click', function () { state.walk.marches = [{ label: 'Filler 1', tiles: '', time: '' }]; save(); renderWalk(); });
   $('#marches').addEventListener('click', function (e) { var b = e.target.closest('[data-rm]'); if (!b) return; state.walk.marches.splice(+b.dataset.rm, 1); if (!state.walk.marches.length) state.walk.marches.push({ label: 'Filler 1', tiles: '', time: '' }); save(); renderWalk(); });
 
+  // ---------- Heroes & Armaments ----------
+  function persistRally() { save(); }
+  function findHero(id) {
+    return (state.rally.roster || []).filter(function (h) { return h.id === id; })[0] || null;
+  }
+  function setLineupSlot(index, heroId) {
+    var lineup = state.rally.lineup.slice();
+    if (heroId) {
+      for (var i = 0; i < lineup.length; i++) if (lineup[i] === heroId) lineup[i] = '';
+    }
+    lineup[index] = heroId || '';
+    state.rally.lineup = lineup;
+  }
+  function applyImportedProfile(profile, source) {
+    state.rally.roster = (profile.heroes || []).map(function (h) { return H.normalizeHero(h); }).filter(Boolean);
+    var ids = state.rally.roster.map(function (h) { return h.id; });
+    var next = [];
+    (state.rally.lineup || []).forEach(function (id) { if (id && ids.indexOf(id) >= 0 && next.indexOf(id) < 0) next.push(id); });
+    state.rally.roster.forEach(function (h) { if (next.length < 5 && next.indexOf(h.id) < 0) next.push(h.id); });
+    while (next.length < 5) next.push('');
+    state.rally.lineup = next.slice(0, 5);
+    if (profile.stats) {
+      state.attacker.stats = clone(profile.stats);
+      state.attacker.statProfile = '';
+      state.attacker.label = 'Imported Scout Boost Info war stats';
+      renderSide('attacker');
+    }
+    state.rally.importedAt = new Date().toISOString();
+    state.rally.source = source || 'import';
+    persistRally();
+    renderHeroes();
+    updateSideSummary('attacker');
+    toast('Imported ' + state.rally.roster.length + ' hero' + (state.rally.roster.length === 1 ? '' : 'es'));
+  }
+  function importProfileText(text, source) {
+    try {
+      applyImportedProfile(H.parseProfile(text), source);
+    } catch (err) {
+      toast('Could not read that Scout profile');
+    }
+  }
+  function armamentEditorHtml(hero) {
+    var arm = hero.armament || { name: '', rating: '', lines: [], totals: {}, summary: '' };
+    var lines = arm.lines && arm.lines.length ? arm.lines : [{ stat: '', pct: '' }];
+    var h = '<div class="arm-edit" data-hero="' + esc(hero.id) + '">';
+    h += '<div class="grid2"><label>Armament name<input data-arm="name" value="' + esc(arm.name || '') + '" placeholder="e.g. [Cavalry] Bloodrush Halberd"></label>';
+    h += '<label>Rating<input data-arm="rating" inputmode="decimal" value="' + (arm.rating == null ? '' : esc(arm.rating)) + '" placeholder="950"></label></div>';
+    lines.forEach(function (line, i) {
+      h += '<div class="arm-row" data-line="' + i + '"><label>Stat<input data-arm="stat" value="' + esc(line.stat || '') + '" placeholder="Cavalry ATK"></label>';
+      h += '<label>%<input data-arm="pct" inputmode="decimal" value="' + (line.pct === '' || line.pct == null ? '' : esc(line.pct)) + '" placeholder="10"></label>';
+      h += '<button type="button" class="btn sm ghost" data-arm-act="rm-line">✕</button></div>';
+    });
+    h += '<div class="row wrap"><button type="button" class="btn sm" data-arm-act="add-line">+ Add stat row</button>';
+    h += '<button type="button" class="btn sm" data-arm-act="two-ten">Try two 10% Cav ATK</button>';
+    h += '<button type="button" class="btn sm ghost" data-arm-act="clear">Clear Armament</button></div>';
+    h += '<p class="muted small">Duplicate rows stay separate and add together. Training Speed, Trap Max HP, and Army Travel Speed stay visible and are ignored in rally combat math.</p></div>';
+    return h;
+  }
+  function renderHeroes() {
+    var status = $('#heroes-status');
+    var roster = state.rally.roster || [];
+    if (status) status.textContent = roster.length ? (roster.length + ' heroes imported' + (state.rally.source ? ' · ' + state.rally.source : '')) : 'No Scout profile imported yet';
+    var tog = $('#hero-skills-toggle');
+    if (tog) tog.checked = !!state.rally.includeHeroSkills && !state.rally.boostInfoIncludesHeroSkills;
+    var slots = $('#lineup-slots');
+    if (slots) {
+      slots.innerHTML = [0, 1, 2, 3, 4].map(function (i) {
+        var id = state.rally.lineup[i] || '';
+        var hero = findHero(id);
+        var opts = '<option value="">— empty slot —</option>' + roster.map(function (h) {
+          return '<option value="' + esc(h.id) + '"' + (h.id === id ? ' selected' : '') + '>' + esc(h.name) + ' · G' + h.grade + ' Lv' + h.level + '</option>';
+        }).join('');
+        var body = '<div class="slot" data-slot="' + i + '"><div class="slothead"><b>Hero ' + (i + 1) + '</b><select data-slot-hero="' + i + '">' + opts + '</select></div>';
+        if (hero) {
+          var grade = H.GRADE_NAMES[hero.grade] || ('Grade ' + hero.grade);
+          body += '<div class="muted small">' + esc(hero.name) + ' · ' + esc(grade) + ' · Lv ' + hero.level + (hero.type ? ' · ' + esc(hero.type) : '') + '</div>';
+          if (hero.armament) body += '<div class="arm-badge">' + esc(hero.armament.summary || H.summarizeArmament(hero.armament)) + '</div>';
+          else body += '<div class="muted small">No Armament equipped</div>';
+          body += '<div class="row wrap"><button type="button" class="btn sm" data-edit-hero="' + esc(hero.id) + '">' + (state.rally.editingHeroId === hero.id ? 'Hide Armament editor' : 'Edit Armament') + '</button></div>';
+          if (state.rally.editingHeroId === hero.id) body += armamentEditorHtml(hero);
+        }
+        return body + '</div>';
+      }).join('');
+    }
+    var rosterEl = $('#hero-roster');
+    if (rosterEl) {
+      rosterEl.innerHTML = roster.map(function (h) {
+        var on = state.rally.lineup.indexOf(h.id) >= 0;
+        return '<button type="button" class="hero-chip' + (on ? ' on' : '') + '" data-toggle-hero="' + esc(h.id) + '">' + esc(h.name) + (h.armament ? ' · ' + esc(h.armament.name) : '') + '</button>';
+      }).join('');
+    }
+  }
+  function writeArmamentFromEditor(hero, editor) {
+    var nameEl = $('[data-arm=name]', editor);
+    var ratingEl = $('[data-arm=rating]', editor);
+    var lines = $all('.arm-row', editor).map(function (row) {
+      return { stat: ($('[data-arm=stat]', row) || {}).value || '', pct: parseNum(($('[data-arm=pct]', row) || {}).value) };
+    }).filter(function (line) { return String(line.stat || '').trim(); });
+    if (!lines.length && !(nameEl && nameEl.value) && !(ratingEl && ratingEl.value)) {
+      hero.armament = null;
+      return;
+    }
+    hero.armament = H.normalizeArmament({
+      name: nameEl ? nameEl.value : 'Armament',
+      rating: ratingEl && ratingEl.value !== '' ? parseNum(ratingEl.value) : null,
+      lines: lines
+    });
+  }
+  function bindHeroes() {
+    $('#profile-import-paste').addEventListener('click', function () {
+      importProfileText($('#profile-paste').value, 'pasted JSON');
+    });
+    $('#profile-import-file').addEventListener('change', function (e) {
+      var file = e.target.files && e.target.files[0]; if (!file) return;
+      var rd = new FileReader();
+      rd.onload = function () { importProfileText(rd.result, file.name); e.target.value = ''; };
+      rd.readAsText(file);
+    });
+    $('#profile-clear').addEventListener('click', function () {
+      state.rally = H.defaultRallyState();
+      persistRally(); renderHeroes(); updateSideSummary('attacker'); toast('Roster cleared');
+    });
+    $('#hero-skills-toggle').addEventListener('change', function (e) {
+      state.rally.includeHeroSkills = !!e.target.checked;
+      state.rally.boostInfoIncludesHeroSkills = !e.target.checked;
+      persistRally(); updateSideSummary('attacker');
+    });
+    $('#suggest-lineup').addEventListener('click', function () {
+      if (!state.rally.roster.length) { toast('Import a Scout profile first'); return; }
+      var input = {
+        attacker: { troops: clone(state.attacker.troops), formation: state.attacker.formation, stats: clone(state.attacker.stats) },
+        defender: { troops: clone(state.defender.troops), formation: state.defender.formation, stats: clone(state.defender.stats), infirmaryCapacity: parseNum(state.defender.infirmaryCapacity), currentWounded: parseNum(state.defender.currentWounded) },
+        params: clone(state.params)
+      };
+      var ranked = H.suggestLineups(state.rally.roster, input, heroSimOpts());
+      if (!ranked.length) { toast('No lineups to rank'); return; }
+      var best = ranked[0];
+      var next = best.ids.slice();
+      while (next.length < 5) next.push('');
+      state.rally.lineup = next;
+      persistRally(); renderHeroes(); updateSideSummary('attacker');
+      var box = $('#lineup-suggest');
+      box.innerHTML = '<p>Ranked 5-hero lineups</p><ol class="suggest-list">' +
+        ranked.slice(0, 5).map(function (row) {
+          return '<li>' + esc(row.names.join(', ')) + ' · ' + esc(row.verdict) + ' · Cav ATK ' + row.effectiveCavAtk.toFixed(1) + '% · def −' + fmt(row.defenderLosses) + '</li>';
+        }).join('') + '</ol>';
+      toast('Suggested ' + best.names.join(', '));
+      if (box.scrollIntoView) box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+    $('#lineup-slots').addEventListener('change', function (e) {
+      if (e.target.dataset.slotHero != null) {
+        setLineupSlot(+e.target.dataset.slotHero, e.target.value);
+        persistRally(); renderHeroes(); updateSideSummary('attacker');
+      }
+    });
+    $('#lineup-slots').addEventListener('click', function (e) {
+      var edit = e.target.closest('[data-edit-hero]');
+      if (edit) {
+        state.rally.editingHeroId = state.rally.editingHeroId === edit.dataset.editHero ? '' : edit.dataset.editHero;
+        persistRally(); renderHeroes();
+        return;
+      }
+      var actBtn = e.target.closest('[data-arm-act]');
+      if (!actBtn) return;
+      var editor = actBtn.closest('.arm-edit');
+      var hero = findHero(editor && editor.dataset.hero);
+      if (!hero) return;
+      var act = actBtn.dataset.armAct;
+      if (act === 'add-line') {
+        writeArmamentFromEditor(hero, editor);
+        hero.armament = hero.armament || H.normalizeArmament({ name: 'Armament', lines: [] });
+        hero.armament.lines.push({ stat: 'Cavalry ATK', pct: 0 });
+        hero.armament = H.normalizeArmament(hero.armament);
+      } else if (act === 'rm-line') {
+        var row = actBtn.closest('.arm-row');
+        writeArmamentFromEditor(hero, editor);
+        if (hero.armament && row) hero.armament.lines.splice(+row.dataset.line, 1);
+        hero.armament = hero.armament && hero.armament.lines.length ? H.normalizeArmament(hero.armament) : null;
+      } else if (act === 'two-ten') {
+        hero.armament = H.twoTenCavAtkArmament();
+        toast('Applied two 10% Cav ATK rows');
+      } else if (act === 'clear') {
+        hero.armament = null;
+      }
+      persistRally(); renderHeroes(); updateSideSummary('attacker');
+    });
+    $('#lineup-slots').addEventListener('input', function (e) {
+      var editor = e.target.closest('.arm-edit');
+      if (!editor) return;
+      var hero = findHero(editor.dataset.hero);
+      if (!hero) return;
+      writeArmamentFromEditor(hero, editor);
+      persistRally();
+      var badge = editor.parentNode.querySelector('.arm-badge');
+      if (badge && hero.armament) badge.textContent = hero.armament.summary;
+      updateSideSummary('attacker');
+    });
+    $('#hero-roster').addEventListener('click', function (e) {
+      var chip = e.target.closest('[data-toggle-hero]');
+      if (!chip) return;
+      var id = chip.dataset.toggleHero;
+      var idx = state.rally.lineup.indexOf(id);
+      if (idx >= 0) state.rally.lineup[idx] = '';
+      else {
+        var empty = state.rally.lineup.indexOf('');
+        if (empty < 0) { toast('All 5 hero slots are filled'); return; }
+        state.rally.lineup[empty] = id;
+      }
+      persistRally(); renderHeroes(); updateSideSummary('attacker');
+    });
+  }
+  function importProfileFromHash() {
+    if (!location.hash || location.hash.indexOf('profile=') < 0) return;
+    try {
+      var profile = H.parseProfileHash(location.hash);
+      if (profile) {
+        applyImportedProfile(profile, 'simulator link');
+        if (window.history && history.replaceState) history.replaceState(null, '', location.pathname + location.search);
+      }
+    } catch (err) {
+      toast('Could not import #profile= link');
+    }
+  }
+
   // ---------- init ----------
   renderSide('attacker'); renderSide('defender'); bindSide('attacker'); bindSide('defender');
   renderParams(); updateSplitNote(); renderWalk();
-  window.OnlyLordsApp = { state: function () { return state; }, run: run, lastResult: function () { return lastResult; }, drawCard: function () { return drawCard(lastResult, lastInput); }, parseNum: parseNum, parseTime: parseTime };
+  bindHeroes(); renderHeroes(); importProfileFromHash();
+  window.addEventListener('hashchange', importProfileFromHash);
+  window.OnlyLordsApp = { state: function () { return state; }, run: run, lastResult: function () { return lastResult; }, drawCard: function () { return drawCard(lastResult, lastInput); }, parseNum: parseNum, parseTime: parseTime, importProfileText: importProfileText, renderHeroes: renderHeroes };
 })();

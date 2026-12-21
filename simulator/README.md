@@ -13,9 +13,11 @@ The root `index.html` welcome page is unchanged.
 |---|---|
 | `js/battle-engine.js` | Transparent, deterministic battle approximation (model v1.1). Works in the browser and in Node. |
 | `js/presets.js` | Sep 2026 mix (default), Jun 2026 Cav blast, neutral/equal, older Cav profiles, and Inf : Rng : Cav ratios including 569 and 20/30/50. |
-| `js/app.js` | UI: one-tap stat presets, formations, wounded/dead results, calibration log, walk-time tab. |
+| `js/heroes.js` | Scout v1.6.13 profile import, per-hero Armament stats, 5-hero lineup bonuses, and lineup optimizer. |
+| `js/app.js` | UI: one-tap stat presets, formations, wounded/dead results, Heroes & Armaments, calibration log, walk-time tab. |
 | `assets/` | Nerf'd Warbook logo and banner, sized for the simulator header. |
 | `tests/battle-engine.test.mjs` | Node tests (`npm test`). |
+| `tests/heroes-armaments.test.mjs` | Scout profile import, Armament totals, Eric’s mix-hero scenario, and lineup optimizer. |
 | `scripts/build-standalone.js` | Rebuilds the single-file HTML (`npm run build`). |
 
 ## Verified facts the engine uses
@@ -32,6 +34,6 @@ Counter bonus 1.5×, countered penalty 0.75×, DEF factor 4, HP weight 1.0, dama
 
 ## Dev
 ```
-npm test          # engine tests
+npm test          # engine + heroes/armaments tests
 npm run build     # regenerate the standalone HTML after editing
 ```

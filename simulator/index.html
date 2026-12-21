@@ -26,6 +26,31 @@
   </div>
   <!-- ================= SIMULATOR ================= -->
   <section id="tab-sim" class="tabpane active">
+    <div class="card heroes-panel" id="heroes-panel">
+      <div class="sidehead">
+        <h2>Heroes &amp; Armaments</h2>
+        <div class="muted small" id="heroes-status">No Scout profile imported yet</div>
+      </div>
+      <p class="muted small">Import an OnlyLords Scout v1.6.13 profile, pick up to 5 rally heroes, and add each hero’s Armament on top of Boost Info war stats. Army ATK/DEF/HP help every troop type. Cavalry Armament rows help Cavalry only.</p>
+      <div class="grid2">
+        <label class="span2">Paste Scout JSON or a simulator link
+          <textarea id="profile-paste" rows="3" placeholder='{"version":1,"stats":{...},"heroes":[...]} or #profile=...'></textarea>
+        </label>
+      </div>
+      <div class="row wrap">
+        <button type="button" class="btn" id="profile-import-paste">Import pasted profile</button>
+        <label class="btn file">Upload .json<input type="file" id="profile-import-file" accept="application/json,.json" hidden></label>
+        <button type="button" class="btn ghost" id="profile-clear">Clear roster</button>
+      </div>
+      <label class="check"><input type="checkbox" id="hero-skills-toggle" checked> Add deployed hero skills on top of Boost Info <span class="muted small">(turn off if Boost Info already includes base hero skills)</span></label>
+      <div class="row wrap">
+        <button type="button" class="btn primary" id="suggest-lineup">Suggest best 5-hero lineup</button>
+      </div>
+      <div id="lineup-suggest" class="muted small"></div>
+      <div id="lineup-slots" class="lineup-slots"></div>
+      <div id="hero-roster" class="hero-roster"></div>
+    </div>
+
     <div class="sides">
       <div class="side card" id="side-attacker" data-side="attacker"></div>
       <div class="side card" id="side-defender" data-side="defender"></div>
@@ -111,6 +136,7 @@
 
 <script src="./js/battle-engine.js"></script>
 <script src="./js/presets.js"></script>
+<script src="./js/heroes.js"></script>
 <script src="./js/app.js"></script>
 </body>
 </html>
