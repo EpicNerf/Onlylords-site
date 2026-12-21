@@ -25,41 +25,88 @@
     typedHp: [2.5, 5, 10, 20, 50],
     typedDef: [2.5, 5, 10, 20, 50],
     siegeAtk: [2.5, 5, 10, 20, 50],
+    siegeHp: [3.75, 7.5, 15, 30, 75],
+    siegeDef: [3.75, 7.5, 15, 30, 75],
     trapHp: [3.75, 7.5, 15, 30, 75],
     trapAtk: [1.5, 3, 6, 12, 30],
-    trapDef: [3.75, 7.5, 15, 30, 75]
+    trapDef: [3.75, 7.5, 15, 30, 75],
+    // 11K / special deployed tables
+    armyHp11k: [1.5, 3, 6, 12, 30],
+    typedAtk11k: [3, 6, 12, 24, 60],
+    chaosArmyDef: [1.5, 3, 6, 12, 30],
+    chaosArmyAtk: [1.25, 2.5, 5, 10, 25],
+    etherealArmyHp: [1.5, 3, 6, 12, 25]
   };
 
   function skill(stat, table) { return { stat: stat, table: table }; }
 
-  // Deployed / combat-relevant battle skills. Tactics and admin skills are omitted.
+  // OnlyLords Scout LeadRosterStore IDs (48). Extra notable war heroes follow.
+  var SCOUT_HERO_IDS = [
+    'barbarian', 'berserker', 'black_crow', 'bombin_goblin', 'boommeister', 'chaos_dragon',
+    'child_of_light', 'chronicler', 'cursed_hunter', 'dark_follower', 'dark_magister', 'death_archer',
+    'death_knight', 'demon_slayer', 'don_guapo', 'dream_witch', 'elementalist', 'ethereal_guide',
+    'femme_fatale', 'grim_wolf', 'grove_guardian', 'incinerator', 'lore_weaver', 'mastercook',
+    'night_raven', 'oath_keeper', 'petite_devil', 'prima_donna', 'prince_of_thieves', 'rose_knight',
+    'sage_of_storms', 'scarlet_bolt', 'sea_squire', 'shade', 'shape_shifter', 'snail_princess',
+    'snow_queen', 'songstress_of_the_sea', 'soul_forger', 'steambot', 'storm_fox', 'big_guy',
+    'tracker', 'trickster', 'twilight_priestess', 'vengeful_centaur', 'watcher', 'witch_doll'
+  ];
+
+  var ID_ALIASES = { the_big_guy: 'big_guy' };
+
+  // Deployed combat Battle Skills only. Tactics, admin, trap, wall, counter, and
+  // passive Blessing skills are omitted so they are not double-counted from Boost Info.
   var HERO_CATALOG = {
     lore_weaver: { id: 'lore_weaver', name: 'Lore Weaver', type: 'cav', skills: [skill('Army Max HP', 'armyHp'), skill('Army DEF', 'armyDef'), skill('Army ATK', 'armyAtk')] },
     songstress_of_the_sea: { id: 'songstress_of_the_sea', name: 'Songstress of the Sea', type: 'rng', skills: [skill('Army Max HP', 'armyHp'), skill('Army DEF', 'armyDef'), skill('Army ATK', 'armyAtk')] },
     storm_fox: { id: 'storm_fox', name: 'Storm Fox', type: 'cav', skills: [skill('Army Max HP', 'armyHp'), skill('Army ATK', 'armyAtk')] },
     watcher: { id: 'watcher', name: 'Watcher', type: 'inf', skills: [skill('Army Max HP', 'armyHp'), skill('Army ATK', 'armyAtk')] },
     rose_knight: { id: 'rose_knight', name: 'Rose Knight', type: 'cav', skills: [skill('Cavalry Max HP', 'typedHp'), skill('Army ATK', 'armyAtk')] },
-    bombin_goblin: { id: 'bombin_goblin', name: "Bombin' Goblin", type: 'rng', skills: [skill('Trap Max HP', 'trapHp'), skill('Trap ATK', 'trapAtk'), skill('Army ATK', 'armyAtk')] },
+    bombin_goblin: { id: 'bombin_goblin', name: "Bombin' Goblin", type: 'rng', skills: [skill('Army ATK', 'armyAtk')] },
     don_guapo: { id: 'don_guapo', name: 'Don Guapo', type: 'cav', skills: [skill('Cavalry ATK', 'typedAtk')] },
-    child_of_light: { id: 'child_of_light', name: 'Child of Light', type: 'cav', skills: [skill('Trap Max HP', 'trapHp'), skill('Cavalry Max HP', 'typedHp'), skill('Cavalry ATK', 'typedAtk')] },
+    child_of_light: { id: 'child_of_light', name: 'Child of Light', type: 'cav', skills: [skill('Cavalry Max HP', 'typedHp'), skill('Cavalry ATK', 'typedAtk')] },
     night_raven: { id: 'night_raven', name: 'Night Raven', type: 'cav', skills: [skill('Cavalry DEF', 'typedDef'), skill('Cavalry ATK', 'typedAtk')] },
     death_knight: { id: 'death_knight', name: 'Death Knight', type: 'cav', skills: [skill('Cavalry DEF', 'typedDef'), skill('Cavalry Max HP', 'typedHp')] },
-    sage_of_storms: { id: 'sage_of_storms', name: 'Sage of Storms', type: 'cav', skills: [skill('Trap ATK', 'trapAtk'), skill('Cavalry DEF', 'typedDef')] },
-    demon_slayer: { id: 'demon_slayer', name: 'Demon Slayer', type: 'inf', skills: [skill('Infantry Max HP', 'typedHp'), skill('Trap ATK', 'trapAtk'), skill('Infantry ATK', 'typedAtk')] },
+    sage_of_storms: { id: 'sage_of_storms', name: 'Sage of Storms', type: 'cav', skills: [skill('Cavalry DEF', 'typedDef')] },
+    demon_slayer: { id: 'demon_slayer', name: 'Demon Slayer', type: 'inf', skills: [skill('Infantry Max HP', 'typedHp'), skill('Infantry ATK', 'typedAtk')] },
     oath_keeper: { id: 'oath_keeper', name: 'Oath Keeper', type: 'inf', skills: [skill('Infantry Max HP', 'typedHp'), skill('Infantry ATK', 'typedAtk')] },
     sea_squire: { id: 'sea_squire', name: 'Sea Squire', type: 'inf', skills: [skill('Infantry ATK', 'typedAtk')] },
-    soul_forger: { id: 'soul_forger', name: 'Soul Forger', type: 'inf', skills: [skill('Trap DEF', 'trapDef'), skill('Infantry ATK', 'typedAtk')] },
+    soul_forger: { id: 'soul_forger', name: 'Soul Forger', type: 'inf', skills: [skill('Infantry ATK', 'typedAtk')] },
     scarlet_bolt: { id: 'scarlet_bolt', name: 'Scarlet Bolt', type: 'inf', skills: [skill('Infantry DEF', 'typedDef')] },
     shade: { id: 'shade', name: 'Shade', type: 'inf', skills: [skill('Infantry DEF', 'typedDef')] },
     tracker: { id: 'tracker', name: 'Tracker', type: 'rng', skills: [skill('Ranged DEF', 'typedDef'), skill('Ranged ATK', 'typedAtk')] },
     petite_devil: { id: 'petite_devil', name: 'Petite Devil', type: 'rng', skills: [skill('Ranged Max HP', 'typedHp'), skill('Ranged ATK', 'typedAtk')] },
-    snow_queen: { id: 'snow_queen', name: 'Snow Queen', type: 'rng', skills: [skill('Trap DEF', 'trapDef'), skill('Ranged Max HP', 'typedHp'), skill('Ranged ATK', 'typedAtk')] },
-    black_crow: { id: 'black_crow', name: 'Black Crow', type: 'rng', skills: [skill('Trap ATK', 'trapAtk'), skill('Ranged DEF', 'typedDef'), skill('Ranged Max HP', 'typedHp')] },
-    death_archer: { id: 'death_archer', name: 'Death Archer', type: 'rng', skills: [skill('Trap ATK', 'trapAtk'), skill('Ranged ATK', 'typedAtk')] },
-    incinerator: { id: 'incinerator', name: 'Incinerator', type: 'siege', skills: [skill('Siege Engine ATK', 'siegeAtk')] },
-    elementalist: { id: 'elementalist', name: 'Elementalist', type: 'siege', skills: [skill('Siege Engine ATK', 'siegeAtk')] },
-    prima_donna: { id: 'prima_donna', name: 'Prima Donna', type: 'siege', skills: [skill('Siege Engine ATK', 'siegeAtk')] },
-    trickster: { id: 'trickster', name: 'Trickster', type: 'rng', skills: [] }
+    snow_queen: { id: 'snow_queen', name: 'Snow Queen', type: 'rng', skills: [skill('Ranged Max HP', 'typedHp'), skill('Ranged ATK', 'typedAtk')] },
+    black_crow: { id: 'black_crow', name: 'Black Crow', type: 'rng', skills: [skill('Ranged Max HP', 'typedHp'), skill('Ranged DEF', 'typedDef')] },
+    death_archer: { id: 'death_archer', name: 'Death Archer', type: 'rng', skills: [skill('Ranged ATK', 'typedAtk')] },
+    incinerator: { id: 'incinerator', name: 'Incinerator', type: 'siege', skills: [skill('Siege Engine Max HP', 'siegeHp'), skill('Siege Engine ATK', 'siegeAtk')] },
+    elementalist: { id: 'elementalist', name: 'Elementalist', type: 'siege', skills: [skill('Siege Engine DEF', 'siegeDef'), skill('Siege Engine ATK', 'siegeAtk')] },
+    prima_donna: { id: 'prima_donna', name: 'Prima Donna', type: 'siege', skills: [skill('Siege Engine Max HP', 'siegeHp'), skill('Siege Engine DEF', 'siegeDef'), skill('Siege Engine ATK', 'siegeAtk')] },
+    trickster: { id: 'trickster', name: 'Trickster', type: 'rng', skills: [] },
+    barbarian: { id: 'barbarian', name: 'Barbarian', type: 'cav', skills: [skill('Cavalry Max HP', 'typedHp'), skill('Army DEF', 'armyDef'), skill('Cavalry ATK', 'typedAtk')] },
+    berserker: { id: 'berserker', name: 'Berserker', type: 'inf', skills: [skill('Army Max HP', 'armyHp'), skill('Army DEF', 'armyDef'), skill('Army ATK', 'armyAtk')] },
+    boommeister: { id: 'boommeister', name: 'Boommeister', type: 'rng', skills: [] },
+    chaos_dragon: { id: 'chaos_dragon', name: 'Chaos Dragon', type: 'cav', skills: [skill('Army DEF', 'chaosArmyDef'), skill('Army ATK', 'chaosArmyAtk')] },
+    chronicler: { id: 'chronicler', name: 'Chronicler', type: 'rng', skills: [] },
+    cursed_hunter: { id: 'cursed_hunter', name: 'Cursed Hunter', type: 'inf', skills: [skill('Infantry ATK', 'typedAtk')] },
+    dark_magister: { id: 'dark_magister', name: 'Dark Magister', type: 'rng', skills: [skill('Army Max HP', 'armyHp11k'), skill('Cavalry ATK', 'typedAtk11k'), skill('Ranged ATK', 'typedAtk11k')] },
+    dream_witch: { id: 'dream_witch', name: 'Dream Witch', type: 'rng', skills: [skill('Army Max HP', 'armyHp'), skill('Army ATK', 'armyAtk')] },
+    ethereal_guide: { id: 'ethereal_guide', name: 'Ethereal Guide', type: 'rng', skills: [skill('Army Max HP', 'etherealArmyHp'), skill('Ranged DEF', 'typedDef'), skill('Ranged ATK', 'typedAtk')] },
+    femme_fatale: { id: 'femme_fatale', name: 'Femme Fatale', type: 'inf', skills: [skill('Army DEF', 'armyDef'), skill('Infantry ATK', 'typedAtk')] },
+    grim_wolf: { id: 'grim_wolf', name: 'Grim Wolf', type: 'inf', skills: [skill('Army Max HP', 'armyHp'), skill('Infantry DEF', 'typedDef'), skill('Infantry ATK', 'typedAtk')] },
+    grove_guardian: { id: 'grove_guardian', name: 'Grove Guardian', type: 'rng', skills: [skill('Ranged Max HP', 'typedHp'), skill('Ranged DEF', 'typedDef'), skill('Ranged ATK', 'typedAtk')] },
+    mastercook: { id: 'mastercook', name: 'Mastercook', type: 'rng', skills: [skill('Ranged Max HP', 'typedHp'), skill('Army DEF', 'armyDef'), skill('Ranged ATK', 'typedAtk')] },
+    prince_of_thieves: { id: 'prince_of_thieves', name: 'Prince of Thieves', type: 'inf', skills: [skill('Army DEF', 'armyDef'), skill('Army ATK', 'armyAtk')] },
+    shape_shifter: { id: 'shape_shifter', name: 'Shape Shifter', type: 'cav', skills: [skill('Army Max HP', 'armyHp11k'), skill('Infantry ATK', 'typedAtk11k'), skill('Cavalry ATK', 'typedAtk11k')] },
+    snail_princess: { id: 'snail_princess', name: 'Snail Princess', type: 'rng', skills: [skill('Ranged ATK', 'typedAtk')] },
+    steambot: { id: 'steambot', name: 'Steambot', type: 'cav', skills: [skill('Cavalry Max HP', 'typedHp'), skill('Cavalry DEF', 'typedDef'), skill('Cavalry ATK', 'typedAtk')] },
+    twilight_priestess: { id: 'twilight_priestess', name: 'Twilight Priestess', type: 'inf', skills: [skill('Infantry Max HP', 'typedHp'), skill('Infantry DEF', 'typedDef'), skill('Infantry ATK', 'typedAtk')] },
+    vengeful_centaur: { id: 'vengeful_centaur', name: 'Vengeful Centaur', type: 'cav', skills: [skill('Army DEF', 'armyDef'), skill('Cavalry ATK', 'typedAtk')] },
+    witch_doll: { id: 'witch_doll', name: 'Witch Doll', type: 'cav', skills: [] },
+    big_guy: { id: 'big_guy', name: 'The Big Guy', type: 'inf', skills: [skill('Infantry DEF', 'typedDef'), skill('Infantry ATK', 'typedAtk')] },
+    dark_follower: { id: 'dark_follower', name: 'Dark Follower', type: 'siege', skills: [] },
+    lightweaver: { id: 'lightweaver', name: 'Lightweaver', type: 'inf', skills: [skill('Army Max HP', 'armyHp11k'), skill('Ranged ATK', 'typedAtk11k'), skill('Infantry ATK', 'typedAtk11k')] },
+    holy_sword: { id: 'holy_sword', name: 'Holy Sword', type: 'inf', skills: [skill('Infantry Max HP', 'typedHp'), skill('Infantry ATK', 'typedAtk')] }
   };
 
   var NAME_TO_ID = {};
@@ -67,6 +114,7 @@
     NAME_TO_ID[normalizeKey(HERO_CATALOG[id].name)] = id;
     NAME_TO_ID[id] = id;
   });
+  Object.keys(ID_ALIASES).forEach(function (alias) { NAME_TO_ID[alias] = ID_ALIASES[alias]; });
 
   function num(v) { v = Number(v); return isFinite(v) ? v : 0; }
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
@@ -305,9 +353,12 @@
   // ---------- heroes ----------
   function catalogId(hero) {
     if (!hero) return '';
-    if (hero.id && HERO_CATALOG[hero.id]) return hero.id;
+    var rawId = hero.id ? String(hero.id) : '';
+    if (rawId && ID_ALIASES[rawId]) return ID_ALIASES[rawId];
+    if (rawId && HERO_CATALOG[rawId]) return rawId;
     var fromName = NAME_TO_ID[normalizeKey(hero.name || hero.id)];
-    return fromName || (hero.id ? String(hero.id) : normalizeKey(hero.name));
+    if (fromName && ID_ALIASES[fromName]) return ID_ALIASES[fromName];
+    return fromName || rawId || normalizeKey(hero.name);
   }
 
   function lookupCatalog(hero) {
@@ -565,6 +616,8 @@
     LINEUP_SIZE: LINEUP_SIZE,
     GRADE_NAMES: GRADE_NAMES,
     HERO_CATALOG: HERO_CATALOG,
+    SCOUT_HERO_IDS: SCOUT_HERO_IDS,
+    ID_ALIASES: ID_ALIASES,
     SKILL_TABLES: SKILL_TABLES,
     emptyBonuses: emptyBonuses,
     normalizeStats: normalizeStats,

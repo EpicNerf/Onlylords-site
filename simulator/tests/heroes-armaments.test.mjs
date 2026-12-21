@@ -271,3 +271,141 @@ test('lineup optimizer finishes a full roster quickly', () => {
   assert.ok(ranked[0].ids.length <= 5);
   assert.ok(ms < 2000, 'optimizer took ' + ms + 'ms');
 });
+
+const SCOUT_48 = [
+  'barbarian', 'berserker', 'black_crow', 'bombin_goblin', 'boommeister', 'chaos_dragon',
+  'child_of_light', 'chronicler', 'cursed_hunter', 'dark_follower', 'dark_magister', 'death_archer',
+  'death_knight', 'demon_slayer', 'don_guapo', 'dream_witch', 'elementalist', 'ethereal_guide',
+  'femme_fatale', 'grim_wolf', 'grove_guardian', 'incinerator', 'lore_weaver', 'mastercook',
+  'night_raven', 'oath_keeper', 'petite_devil', 'prima_donna', 'prince_of_thieves', 'rose_knight',
+  'sage_of_storms', 'scarlet_bolt', 'sea_squire', 'shade', 'shape_shifter', 'snail_princess',
+  'snow_queen', 'songstress_of_the_sea', 'soul_forger', 'steambot', 'storm_fox', 'big_guy',
+  'tracker', 'trickster', 'twilight_priestess', 'vengeful_centaur', 'watcher', 'witch_doll'
+];
+
+test('all 48 Scout LeadRosterStore hero IDs resolve in HERO_CATALOG', () => {
+  assert.equal(SCOUT_48.length, 48);
+  assert.deepEqual(H.SCOUT_HERO_IDS.slice().sort(), SCOUT_48.slice().sort());
+  for (const id of SCOUT_48) {
+    const cat = H.HERO_CATALOG[id];
+    assert.ok(cat, id + ' missing from HERO_CATALOG');
+    assert.equal(cat.id, id);
+    const hero = H.normalizeHero({ id, grade: 5, level: 60 });
+    assert.equal(hero.id, id);
+    assert.equal(H.lookupCatalog(hero).id, id);
+    const bonuses = H.heroSkillBonuses(hero);
+    assert.ok(bonuses && bonuses.army && bonuses.typed);
+  }
+  const alias = H.normalizeHero({ id: 'the_big_guy', name: 'The Big Guy', grade: 5, level: 60 });
+  assert.equal(alias.id, 'big_guy');
+  assert.equal(H.heroSkillBonuses(alias).typed.inf.atk, 30);
+  assert.equal(H.heroSkillBonuses(alias).typed.inf.def, 50);
+});
+
+test('P2P and 11K heroes use verified deployed skill tables, including special scales', () => {
+  const gold = (id) => H.heroSkillBonuses({ id, grade: 5, level: 60 });
+  const purple = (id) => H.heroSkillBonuses({ id, grade: 4, level: 60 });
+
+  const berserker = gold('berserker');
+  assert.equal(berserker.army.atk, 20);
+  assert.equal(berserker.army.hp, 25);
+  assert.equal(berserker.army.def, 25);
+  assert.equal(H.HERO_CATALOG.berserker.type, 'inf');
+
+  const boom = gold('boommeister');
+  assert.equal(boom.army.atk, 0);
+  assert.equal(boom.army.def, 0);
+  assert.equal(boom.army.hp, 0);
+
+  const cook = gold('mastercook');
+  assert.equal(cook.typed.rng.hp, 50);
+  assert.equal(cook.army.def, 25);
+  assert.equal(cook.typed.rng.atk, 30);
+
+  const chaos = gold('chaos_dragon');
+  assert.equal(chaos.army.def, 30);
+  assert.equal(chaos.army.atk, 25);
+  assert.equal(purple('chaos_dragon').army.def, 12);
+  assert.equal(purple('chaos_dragon').army.atk, 10);
+
+  const magister = gold('dark_magister');
+  assert.equal(magister.army.hp, 30);
+  assert.equal(magister.typed.cav.atk, 60);
+  assert.equal(magister.typed.rng.atk, 60);
+  assert.equal(purple('dark_magister').army.hp, 12);
+  assert.equal(purple('dark_magister').typed.cav.atk, 24);
+
+  const shifter = gold('shape_shifter');
+  assert.equal(shifter.army.hp, 30);
+  assert.equal(shifter.typed.inf.atk, 60);
+  assert.equal(shifter.typed.cav.atk, 60);
+
+  const wolf = gold('grim_wolf');
+  assert.equal(wolf.army.hp, 25);
+  assert.equal(wolf.typed.inf.def, 50);
+  assert.equal(wolf.typed.inf.atk, 30);
+
+  const priestess = gold('twilight_priestess');
+  assert.equal(priestess.typed.inf.hp, 50);
+  assert.equal(priestess.typed.inf.def, 50);
+  assert.equal(priestess.typed.inf.atk, 30);
+
+  const barb = gold('barbarian');
+  assert.equal(barb.typed.cav.hp, 50);
+  assert.equal(barb.army.def, 25);
+  assert.equal(barb.typed.cav.atk, 30);
+
+  const ethereal = gold('ethereal_guide');
+  assert.equal(ethereal.army.hp, 25);
+  assert.equal(purple('ethereal_guide').army.hp, 12);
+  assert.equal(ethereal.typed.rng.def, 50);
+  assert.equal(ethereal.typed.rng.atk, 30);
+
+  const watcher = gold('watcher');
+  assert.equal(watcher.army.hp, 25);
+  assert.equal(watcher.army.atk, 20);
+
+  const song = gold('songstress_of_the_sea');
+  assert.equal(song.army.atk, 20);
+  assert.equal(song.army.hp, 25);
+  assert.equal(song.army.def, 25);
+});
+
+test('audited catalog troop types and siege deployed skills match Lords Mobile', () => {
+  assert.equal(H.HERO_CATALOG.scarlet_bolt.type, 'inf');
+  assert.equal(H.heroSkillBonuses({ id: 'scarlet_bolt', grade: 5, level: 60 }).typed.inf.def, 50);
+  assert.equal(H.HERO_CATALOG.night_raven.type, 'cav');
+  assert.equal(H.heroSkillBonuses({ id: 'night_raven', grade: 5, level: 60 }).typed.cav.atk, 30);
+  assert.equal(H.heroSkillBonuses({ id: 'sage_of_storms', grade: 5, level: 60 }).typed.cav.def, 50);
+
+  const incinerator = H.heroSkillBonuses({ id: 'incinerator', grade: 5, level: 60 });
+  assert.equal(incinerator.typed.siege.hp, 75);
+  assert.equal(incinerator.typed.siege.atk, 50);
+  const elementalist = H.heroSkillBonuses({ id: 'elementalist', grade: 5, level: 60 });
+  assert.equal(elementalist.typed.siege.def, 75);
+  assert.equal(elementalist.typed.siege.atk, 50);
+  const prima = H.heroSkillBonuses({ id: 'prima_donna', grade: 5, level: 60 });
+  assert.equal(prima.typed.siege.hp, 75);
+  assert.equal(prima.typed.siege.def, 75);
+  assert.equal(prima.typed.siege.atk, 50);
+});
+
+test('suggestLineups on a P2P/meta Cav roster ranks real leads above Don Guapo and Tracker', () => {
+  const roster = [
+    'dark_magister', 'shape_shifter', 'lore_weaver', 'berserker', 'barbarian', 'steambot',
+    'chaos_dragon', 'rose_knight', 'don_guapo', 'tracker', 'child_of_light', 'snow_queen'
+  ].map((id) => H.normalizeHero({ id, grade: 5, level: 60 }));
+  const input = survivingBattleInput();
+  const ranked = H.suggestLineups(roster, input, { includeHeroSkills: true });
+  assert.ok(ranked.length > 1);
+  const top = ranked[0];
+  assert.ok(top.ids.includes('dark_magister') || top.ids.includes('shape_shifter') || top.ids.includes('lore_weaver'));
+  assert.equal(top.ids.includes('tracker'), false, 'Tracker should not beat P2P Cav/mix leads');
+  const guapoTracker = H.simulateWithLineup(input, [
+    H.normalizeHero({ id: 'don_guapo', grade: 5, level: 60 }),
+    H.normalizeHero({ id: 'tracker', grade: 5, level: 60 })
+  ], { includeHeroSkills: true });
+  const meta = H.simulateWithLineup(input, top.heroes, { includeHeroSkills: true });
+  assert.ok(meta.defender.losses.total > guapoTracker.defender.losses.total);
+  assert.ok(meta.effectiveAttacker.cav.atk > guapoTracker.effectiveAttacker.cav.atk);
+});
