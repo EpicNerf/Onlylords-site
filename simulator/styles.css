@@ -140,3 +140,21 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 .hero-chip.on{border-color:var(--gold);color:var(--gold2);background:#2a2112}
 .suggest-list{margin:8px 0 0;padding-left:18px}
 .suggest-list li{margin:4px 0}
+
+/* Experimental wonder mode */
+.wbanner{border-color:#b8860b}
+.wexp{background:#5a3d00;color:#ffd479}
+.wside label{display:block;margin:6px 0}
+.wgrid{display:grid;grid-template-columns:auto 1fr 1fr;gap:4px;align-items:center;margin-top:6px}
+.wgrid input{width:100%;min-width:0}
+.wtable{width:100%;border-collapse:collapse;font-size:.85rem}
+.wtable th,.wtable td{border-bottom:1px solid rgba(255,255,255,.08);padding:4px 6px;text-align:left;vertical-align:top}
+[dir=rtl] .wtable th,[dir=rtl] .wtable td{text-align:right}
+.wboards{display:flex;flex-direction:column;gap:6px}
+.wrow{display:flex;gap:4px;justify-content:center;margin:3px 0}
+.wsq{min-width:64px;text-align:center;border-radius:6px;padding:3px 4px;font-size:.75rem;border:1px solid rgba(255,255,255,.2)}
+.wsq.inf{background:#3b2a1a}.wsq.rng{background:#1a3326}.wsq.cav{background:#1c2740}.wsq.siege{background:#333}
+.wsq.dead{opacity:.35;text-decoration:line-through}
+.wvs{text-align:center;color:var(--muted);font-size:.75rem;border-top:1px dashed rgba(255,255,255,.25);border-bottom:1px dashed rgba(255,255,255,.25)}
+.wst{display:inline-block;padding:0 6px;border-radius:8px;font-weight:700;font-size:.75rem}
+.wst.matches{background:#164d2a}.wst.differs{background:#5a1d1d}.wst.cannot-judge{background:#444}
