@@ -12,7 +12,7 @@
 <body>
 <header class="top">
   <a class="back" href="../">← Back to Warbook Home</a>
-  <div class="brand"><img class="logo-img" src="./assets/nerfd-warbook-logo.jpg" alt="Nerf'd Warbook knight" width="44" height="44"><div><h1>OnlyLords</h1><p>Nerf'd Warbook · Rally Simulator <span class="ver">model v1.1</span></p></div></div>
+  <div class="brand"><img class="logo-img" src="./assets/nerfd-warbook-logo.jpg" alt="Nerf'd Warbook knight" width="44" height="44"><div><h1>OnlyLords</h1><p>Nerf'd Warbook · Rally Simulator <span class="ver" id="engine-ver">IGG BattleSimDll</span></p></div></div>
   <nav class="tabs" role="tablist">
     <button class="tab active" data-tab="sim" role="tab">Simulator</button>
     <button class="tab" data-tab="walk" role="tab">Walk Time</button>
@@ -55,6 +55,89 @@
     <div class="sides">
       <div class="side card" id="side-attacker" data-side="attacker"></div>
       <div class="side card" id="side-defender" data-side="defender"></div>
+    </div>
+
+    <div class="card engine-bar" id="engine-bar">
+      <div class="sidehead">
+        <h3>Combat Engine</h3>
+        <span class="badge engine" id="engine-badge">IGG BattleSimDll (live)</span>
+      </div>
+      <div class="grid3">
+        <label>Engine
+          <select id="engine-select">
+            <option value="lordssim" selected>IGG BattleSimDll (live server)</option>
+            <option value="legacy">Legacy JS estimate (offline, not IGG)</option>
+          </select>
+        </label>
+        <label id="mode-wrap">Battle mode
+          <select id="battle-mode">
+            <option value="campo" selected>Field (open ground)</option>
+            <option value="castillo">Castle (wall &amp; traps)</option>
+            <option value="wonder">Wonder</option>
+          </select>
+        </label>
+        <label id="seed-wrap">Seed (1–1000)
+          <input id="battle-seed" type="number" min="1" max="1000" value="1">
+        </label>
+      </div>
+      <details class="sub" id="engine-extras-wrap">
+        <summary>BattleSimDll extras (Debuffs · Counters · Mana · Familiars · Wall)</summary>
+        <div class="grid2" style="margin-top:8px">
+          <div class="extra-col">
+            <h4>Attacker extras</h4>
+            <div class="grid3">
+              <label>Enemy ATK debuff %<input inputmode="decimal" data-extra="attacker.debuffs.atk" placeholder="0"></label>
+              <label>Enemy DEF debuff %<input inputmode="decimal" data-extra="attacker.debuffs.def" placeholder="0"></label>
+              <label>Enemy HP debuff %<input inputmode="decimal" data-extra="attacker.debuffs.hp" placeholder="0"></label>
+            </div>
+            <div class="grid3">
+              <label>Inf counter %<input inputmode="decimal" data-extra="attacker.counters.inf" placeholder="0"></label>
+              <label>Rng counter %<input inputmode="decimal" data-extra="attacker.counters.rng" placeholder="0"></label>
+              <label>Cav counter %<input inputmode="decimal" data-extra="attacker.counters.cav" placeholder="0"></label>
+            </div>
+            <div class="grid3">
+              <label>Inf mana %<input inputmode="decimal" data-extra="attacker.mana.inf" placeholder="0"></label>
+              <label>Rng mana %<input inputmode="decimal" data-extra="attacker.mana.rng" placeholder="0"></label>
+              <label>Cav mana %<input inputmode="decimal" data-extra="attacker.mana.cav" placeholder="0"></label>
+            </div>
+            <label>Familiars (comma-separated names, up to 5)<input data-extra-text="attacker.familiars" placeholder="e.g. Blackwing, Frostwing, Huey Hops"></label>
+            <div class="row wrap" style="margin-top:6px">
+              <label class="check"><input type="checkbox" data-extra-check="attacker.leader" checked> Leader deployed</label>
+              <label class="check"><input type="checkbox" data-extra-check="attacker.fury"> Battle Fury</label>
+              <label class="check"><input type="checkbox" data-extra-check="attacker.rally"> Rally</label>
+            </div>
+          </div>
+          <div class="extra-col">
+            <h4>Defender extras</h4>
+            <div class="grid3">
+              <label>Enemy ATK debuff %<input inputmode="decimal" data-extra="defender.debuffs.atk" placeholder="0"></label>
+              <label>Enemy DEF debuff %<input inputmode="decimal" data-extra="defender.debuffs.def" placeholder="0"></label>
+              <label>Enemy HP debuff %<input inputmode="decimal" data-extra="defender.debuffs.hp" placeholder="0"></label>
+            </div>
+            <div class="grid3">
+              <label>Inf counter %<input inputmode="decimal" data-extra="defender.counters.inf" placeholder="0"></label>
+              <label>Rng counter %<input inputmode="decimal" data-extra="defender.counters.rng" placeholder="0"></label>
+              <label>Cav counter %<input inputmode="decimal" data-extra="defender.counters.cav" placeholder="0"></label>
+            </div>
+            <div class="grid3">
+              <label>Inf mana %<input inputmode="decimal" data-extra="defender.mana.inf" placeholder="0"></label>
+              <label>Rng mana %<input inputmode="decimal" data-extra="defender.mana.rng" placeholder="0"></label>
+              <label>Cav mana %<input inputmode="decimal" data-extra="defender.mana.cav" placeholder="0"></label>
+            </div>
+            <label>Familiars (comma-separated names, up to 5)<input data-extra-text="defender.familiars" placeholder="e.g. Gargantua, Snow Beast, Bon Appeti"></label>
+            <div class="row wrap" style="margin-top:6px">
+              <label class="check"><input type="checkbox" data-extra-check="defender.leader" checked> Leader deployed</label>
+              <label class="check"><input type="checkbox" data-extra-check="defender.fury"> Battle Fury</label>
+            </div>
+          </div>
+        </div>
+        <div id="wall-extras" class="grid3" style="margin-top:10px;display:none">
+          <label>Wall HP (blank = auto)<input inputmode="decimal" data-extra="wall.hp" placeholder="auto"></label>
+          <label>Wall DEF % (blank = auto)<input inputmode="decimal" data-extra="wall.def" placeholder="auto"></label>
+          <label>Tower ATK debuff % (blank = auto)<input inputmode="decimal" data-extra="wall.tower" placeholder="auto"></label>
+        </div>
+      </details>
+      <p class="muted small" style="margin-top:6px">Combat outcomes come from IGG's <code>BattleSimDll.dll</code> (via Manuel Varela's LordsSim wrapper) hosted on a dedicated server. Known engine limits: troop damage/damage-reduction are 0, hero ultra skill is not wired, castle level defaults to 25, and losses are totals (wounded/dead split is an OnlyLords UI estimate).</p>
     </div>
 
     <details class="card assumptions" id="assumptions">
@@ -134,12 +217,13 @@
 </dialog>
 
 <footer class="foot">
-  <p>OnlyLords is a fan tool. Not affiliated with IGG. Combat math and the attacker wounded/dead split are estimates calibrated to real reports — not IGG's hidden formula. Manual input only: no game hooking, no account automation.</p>
+  <p>OnlyLords is a fan tool. Not affiliated with IGG. Default combat outcomes come from IGG BattleSimDll via the live LordsSim server. The attacker wounded/dead split is an OnlyLords estimate. Legacy JS remains an explicitly labeled offline option. Manual input only: no game hooking, no account automation.</p>
 </footer>
 
 <script src="./js/battle-engine.js"></script>
 <script src="./js/presets.js"></script>
 <script src="./js/heroes.js"></script>
+<script src="./js/lords-sim-client.js"></script>
 <script src="./js/app.js"></script>
 <script src="./js/wonder-squad-engine.js"></script>
 <script src="./js/wonder-claims.js"></script>

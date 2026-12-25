@@ -1,9 +1,9 @@
 /*!
- * OnlyLords — app.js (UI). Depends on battle-engine.js, presets.js, and heroes.js.
+ * OnlyLords — app.js (UI). Depends on battle-engine.js, presets.js, heroes.js, and lords-sim-client.js.
  */
 (function () {
   'use strict';
-  var E = window.OnlyLordsEngine, P = window.OnlyLordsPresets, H = window.OnlyLordsHeroes;
+  var E = window.OnlyLordsEngine, P = window.OnlyLordsPresets, H = window.OnlyLordsHeroes, SC = window.OnlyLordsSimClient;
   var STORE_KEY = 'onlylords.v2.state', CALIB_KEY = 'onlylords.v1.calibration';
   var TYPES = E.TYPES, TIERS = E.TIERS, TN = E.TYPE_NAMES;
   var SHORT = { inf: 'Inf', rng: 'Rng', cav: 'Cav', siege: 'Siege' };
@@ -64,6 +64,16 @@
   }
   if (state.rally.includeHeroSkills == null) state.rally.includeHeroSkills = true;
   if (state.rally.boostInfoIncludesHeroSkills == null) state.rally.boostInfoIncludesHeroSkills = false;
+  if (!state.engine) state.engine = 'lordssim';
+  if (!state.battleMode) state.battleMode = 'campo';
+  if (!state.battleSeed) state.battleSeed = 1;
+  if (!state.extras) {
+    state.extras = {
+      attacker: { debuffs: { atk: 0, def: 0, hp: 0 }, counters: { inf: 0, rng: 0, cav: 0 }, mana: { inf: 0, rng: 0, cav: 0 }, familiars: '', leader: true, fury: false, rally: false },
+      defender: { debuffs: { atk: 0, def: 0, hp: 0 }, counters: { inf: 0, rng: 0, cav: 0 }, mana: { inf: 0, rng: 0, cav: 0 }, familiars: '', leader: true, fury: false, rally: false },
+      wall: { hp: '', def: '', tower: '' }
+    };
+  }
   var saveTimer = null;
   function saveNow() { clearTimeout(saveTimer); saveTimer = null; lsSet(STORE_KEY, state); }
   function save() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 250); }
@@ -319,23 +329,107 @@
     if (!heroes.length) return clone(state.attacker.stats);
     return H.applyLineupToStats(state.attacker.stats, heroes, heroSimOpts()).stats;
   }
-  function buildInput() {
+  function attackerStatsForLordsSim() {
+    var heroes = selectedLineupHeroes();
+    if (!heroes.length) return clone(state.attacker.stats);
+    // Apply Armaments only; BattleSimDll + bonos.py apply deployed hero skills from IGG's table when includeHeroSkills is on.
+    return H.applyLineupToStats(state.attacker.stats, heroes, { includeHeroSkills: false, boostInfoIncludesHeroSkills: false }).stats;
+  }
+  function parseFamiliarNames(str) {
+    return String(str || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean).slice(0, 5).map(function (name) { return { name: name, n: 10 }; });
+  }
+  function buildLordsSimOpts() {
+    var heroes = selectedLineupHeroes().map(function (h) { return { slug: h.id, name: h.name, grade: h.grade || 5 }; });
+    var exA = (state.extras && state.extras.attacker) || {};
+    var exD = (state.extras && state.extras.defender) || {};
+    var exW = (state.extras && state.extras.wall) || {};
     return {
-      attacker: { troops: clone(state.attacker.troops), formation: state.attacker.formation, stats: attackerStatsForSim() },
+      mode: state.battleMode || 'campo',
+      seed: Math.max(1, Math.min(1000, parseInt(state.battleSeed, 10) || 1)),
+      attacker: {
+        heroes: heroes,
+        includeHeroSkills: !!state.rally.includeHeroSkills && !state.rally.boostInfoIncludesHeroSkills,
+        familiars: parseFamiliarNames(exA.familiars),
+        leader: exA.leader !== false,
+        fury: !!exA.fury,
+        rally: !!exA.rally,
+        debuffs: exA.debuffs || { atk: 0, def: 0, hp: 0 },
+        counters: exA.counters || { inf: 0, rng: 0, cav: 0 },
+        mana: exA.mana || { inf: 0, rng: 0, cav: 0 }
+      },
+      defender: {
+        heroes: [],
+        includeHeroSkills: true,
+        familiars: parseFamiliarNames(exD.familiars),
+        leader: exD.leader !== false,
+        fury: !!exD.fury,
+        rally: false,
+        debuffs: exD.debuffs || { atk: 0, def: 0, hp: 0 },
+        counters: exD.counters || { inf: 0, rng: 0, cav: 0 },
+        mana: exD.mana || { inf: 0, rng: 0, cav: 0 }
+      },
+      wall: { hp: exW.hp, def: exW.def, tower: exW.tower }
+    };
+  }
+  function buildInput(forLordsSim) {
+    return {
+      attacker: { troops: clone(state.attacker.troops), formation: state.attacker.formation, stats: forLordsSim ? attackerStatsForLordsSim() : attackerStatsForSim() },
       defender: { troops: clone(state.defender.troops), formation: state.defender.formation, stats: clone(state.defender.stats), infirmaryCapacity: parseNum(state.defender.infirmaryCapacity), currentWounded: parseNum(state.defender.currentWounded) },
       params: clone(state.params)
     };
   }
-  function run(scroll) {
-    lastInput = buildInput();
+  function scrollToResults() {
+    var header = document.querySelector('header.top');
+    var el = $('#results');
+    var top = el.getBoundingClientRect().top + window.pageYOffset - (header ? header.offsetHeight : 0) - 8;
+    window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+  }
+  function renderEngineError(errMsg) {
+    var el = $('#results'); el.classList.remove('hidden');
+    el.innerHTML = '<div class="engine-error"><h3>BattleSimDll engine unavailable</h3>' +
+      '<p>' + esc(errMsg) + '</p>' +
+      '<p class="muted small">No silent fallback was used — results were not substituted with the old JS formula.</p>' +
+      '<div class="row wrap"><button type="button" class="btn primary" id="btn-retry-dll">↻ Retry BattleSimDll</button>' +
+      '<button type="button" class="btn ghost" id="btn-run-legacy">Run Legacy JS Estimate (not IGG)</button></div></div>';
+  }
+  var runSeq = 0;
+  function runLegacy(scroll) {
+    lastInput = buildInput(false);
     lastResult = E.simulate(lastInput);
+    lastResult.isLordsSim = false;
+    lastResult.engine = 'Legacy JS v' + lastResult.version;
     renderResults(lastResult, lastInput);
-    if (scroll) {
-      var header = document.querySelector('header.top');
-      var el = $('#results');
-      var top = el.getBoundingClientRect().top + window.pageYOffset - (header ? header.offsetHeight : 0) - 8;
-      window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+    if (scroll) scrollToResults();
+  }
+  function run(scroll) {
+    if (state.engine === 'legacy') {
+      runLegacy(scroll);
+      return;
     }
+    if (!SC) {
+      renderEngineError('BattleSimDll client failed to load. Refresh the page, or choose Legacy JS estimate (offline, not IGG) if you want the old formula.');
+      if (scroll) scrollToResults();
+      return;
+    }
+    var seq = ++runSeq;
+    var btn = $('#run');
+    var origText = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Running BattleSimDll…'; }
+    var input = buildInput(true);
+    var opts = buildLordsSimOpts();
+    SC.simulateRemote(input, opts).then(function (resp) {
+      if (seq !== runSeq) return;
+      lastInput = input;
+      lastResult = resp.result;
+      renderResults(lastResult, lastInput);
+      if (scroll) scrollToResults();
+    }).catch(function (err) {
+      if (seq !== runSeq) return;
+      renderEngineError(err && err.message ? err.message : String(err));
+      if (scroll) scrollToResults();
+    }).finally(function () {
+      if (seq === runSeq && btn) { btn.disabled = false; btn.textContent = origText || '⚔ Simulate'; }
+    });
   }
   $('#run').addEventListener('click', function () { run(true); });
   $('#swap-sides').addEventListener('click', function () {
@@ -370,7 +464,8 @@
     var el = $('#results'); el.classList.remove('hidden');
     var inf = r.defender.infirmary;
     var cBadge = r.counter.label === 'Counter Advantage' ? 'good' : r.counter.label === 'Countered' ? 'bad' : r.counter.label === 'Mixed Front' ? 'warn' : 'neu';
-    var h = '<div class="verdict ' + verdictClass(r) + '"><div class="muted small">' + (r.winner === 'attacker' ? 'Attacker wins' : 'Defender holds') + ' · ' + r.roundsFought + ' waves</div><div class="v">' + esc(r.verdict) + '</div><div class="small">' + esc(r.verdictDetail) + '</div><div class="badges">';
+    var engineLabel = r.isLordsSim ? ('IGG BattleSimDll · ' + esc(r.mode) + ' · seed ' + r.seed + (r.elapsedMs != null ? ' · ' + r.elapsedMs + ' ms' : '')) : ('Legacy JS Estimate v' + esc(r.version) + ' (not IGG)');
+    var h = '<div class="verdict ' + verdictClass(r) + '"><div class="muted small"><span class="badge ' + (r.isLordsSim ? 'engine' : 'warn') + '" style="margin-right:6px">' + engineLabel + '</span>' + (r.winner === 'attacker' ? 'Attacker wins' : 'Defender holds') + ' · ' + r.roundsFought + (r.isLordsSim ? ' steps' : ' waves') + '</div><div class="v">' + esc(r.verdict) + '</div><div class="small">' + esc(r.verdictDetail) + '</div><div class="badges">';
     h += '<span class="badge ' + cBadge + '">' + esc(r.counter.label) + ': ' + TN[r.counter.mainType] + ' vs ' + r.counter.defenderFront.map(function (t) { return TN[t]; }).join('+') + ' front</span>';
     if (r.walkbackRisk) h += '<span class="badge warn">⚠ Costly win: attacker −' + pct(r.attacker.lossPct) + '</span>';
     if (inf.overflow) h += '<span class="badge bad">🏥 Infirmary overflow</span>'; else h += '<span class="badge good">🏥 ' + fmt(inf.bedsLeftAfter) + ' beds left</span>';
@@ -384,8 +479,17 @@
     h += '<div class="kpi"><div class="l">Defender losses</div><div class="n">' + compact(r.defender.losses.total) + '</div><div class="small muted">' + pct(r.defender.lossPct) + ' of ' + compact(r.defender.start) + '</div></div></div>';
     h += '<p class="estimate">Attacker wounded and dead use a <b>' + esc(sp.label) + '</b> estimate calibrated to Eric\'s rally reports. This is not IGG\'s exact hidden server formula. Wonder vs Castle rallies can differ — adjust Attacker losses wounded (%) in Model Assumptions.</p>';
     h += '<div class="row wrap"><button class="btn" id="btn-png">🖼 Result card PNG</button><button class="btn" id="btn-copy">📋 Copy for Discord</button><button class="btn" id="btn-log">📓 Log real report</button></div>';
-    h += '<h3>Swap defender formation (1 tap re-run)</h3>' + sweepHtml(E.sweepFormations(input, 'defender'), 'defender', input.defender.formation);
-    h += '<h3 style="margin-top:12px">Swap attacker formation</h3>' + sweepHtml(E.sweepFormations(input, 'attacker'), 'attacker', input.attacker.formation);
+    if (r.isLordsSim) {
+      h += '<h3>Swap defender formation (re-runs BattleSimDll)</h3><div class="sweep">' + E.FORMATION_KEYS.map(function (fk) {
+        return '<button class="sw' + (fk === input.defender.formation ? ' cur' : '') + '" data-sweep="defender" data-fk="' + fk + '"><div class="t">' + esc(E.FORMATIONS[fk].name) + '</div><div class="s">Click to simulate</div></button>';
+      }).join('') + '</div>';
+      h += '<h3 style="margin-top:12px">Swap attacker formation (re-runs BattleSimDll)</h3><div class="sweep">' + E.FORMATION_KEYS.map(function (fk) {
+        return '<button class="sw' + (fk === input.attacker.formation ? ' cur' : '') + '" data-sweep="attacker" data-fk="' + fk + '"><div class="t">' + esc(E.FORMATIONS[fk].name) + '</div><div class="s">Click to simulate</div></button>';
+      }).join('') + '</div>';
+    } else {
+      h += '<h3>Swap defender formation (1 tap re-run)</h3>' + sweepHtml(E.sweepFormations(input, 'defender'), 'defender', input.defender.formation);
+      h += '<h3 style="margin-top:12px">Swap attacker formation</h3>' + sweepHtml(E.sweepFormations(input, 'attacker'), 'attacker', input.attacker.formation);
+    }
     var attSplit = r.attacker.casualtySplit;
     h += '<details class="sub" open><summary>Attacker losses by tier (' + compact(r.attacker.wounded) + ' wounded / ' + compact(r.attacker.dead) + ' dead, estimate)</summary>' + lossTable(r.attacker.losses);
     if (attSplit) {
@@ -397,7 +501,11 @@
     h += '<details class="sub"><summary>Wave-by-wave log</summary><div class="tablewrap"><table class="ltable"><thead><tr><th>Wave</th><th>Atk hits</th><th>Def killed</th><th>Def hits</th><th>Atk killed</th><th>Atk left</th><th>Def left</th></tr></thead><tbody>' +
       r.log.map(function (l) { return '<tr><td>' + l.round + '</td><td>' + l.attackerHits.map(function (t) { return SHORT[t]; }).join('+') + '</td><td>' + compact(l.defenderKilled) + '</td><td>' + l.defenderHits.map(function (t) { return SHORT[t]; }).join('+') + '</td><td>' + compact(l.attackerKilled) + '</td><td>' + compact(l.attackerAlive) + '</td><td>' + compact(l.defenderAlive) + '</td></tr>'; }).join('') +
       '</tbody></table></div></details>';
-    h += '<p class="muted small">Model v' + r.version + ' approximation — not IGG\'s formula. Log real reports in Calibration so the weights can be tuned.</p>';
+    if (r.isLordsSim) {
+      h += '<p class="muted small">Powered by IGG <b>BattleSimDll.dll</b> (LordsSim). Total losses come directly from the DLL; wounded/dead split and infirmary overflow are OnlyLords UI estimates. Known limits: troop damage/damage-reduction = 0, hero ultra skill not wired, castle level = 25.</p>';
+    } else {
+      h += '<p class="muted small">Legacy JS Model v' + r.version + ' approximation — not IGG\'s formula. Switch to IGG BattleSimDll above for the real engine.</p>';
+    }
     el.innerHTML = h;
   }
   function withTotal(t) { var c = clone(t); c.total = 0; TYPES.forEach(function (ty) { TIERS.forEach(function (ti) { c.total += c[ty][ti]; }); }); return c; }
@@ -409,6 +517,8 @@
     } else if (b.id === 'btn-png') exportPng();
     else if (b.id === 'btn-copy') copySummary();
     else if (b.id === 'btn-log') openLogDialog();
+    else if (b.id === 'btn-retry-dll') run(false);
+    else if (b.id === 'btn-run-legacy') runLegacy(false);
   });
 
   function summaryText(r, input) {
@@ -418,7 +528,9 @@
       'Defender: ' + compact(r.defender.start) + ' in ' + E.FORMATIONS[input.defender.formation].name + ' → loses ' + compact(r.defender.losses.total) + ' (' + pct(r.defender.lossPct) + ')\n' +
       'Infirmary: ' + compact(inf.woundedTotal) + ' wounded · ' + compact(inf.deadTotal) + ' reds\n' +
       r.counter.label + ': ' + TN[r.counter.mainType] + ' vs ' + r.counter.defenderFront.map(function (t) { return TN[t]; }).join('+') + ' front\n' +
-      '_Model v' + r.version + ' approximation. Attacker wounded/dead is an estimate calibrated to rally reports, not IGG\'s formula._';
+      (r.isLordsSim
+        ? '_IGG BattleSimDll (LordsSim). Total losses from the DLL; attacker wounded/dead is an OnlyLords estimate._'
+        : '_Legacy JS Model v' + r.version + ' approximation (not IGG). Attacker wounded/dead is an estimate calibrated to rally reports._');
   }
   function copySummary() {
     var txt = summaryText(lastResult, lastInput);
@@ -461,7 +573,7 @@
       g.fillStyle = cols[ty]; g.fillRect(x, 862, 14, 14);
       text(SHORT[ty] + '  A ' + compact(a) + ' / D ' + compact(d), x + 22, 877, 22, '#e8ebf2', 600);
     });
-    text('Model v' + r.version + ' — estimate calibrated to real reports, not IGG\'s formula.', W / 2, 960, 22, '#8d96ab', 500, 'center');
+    text(r.isLordsSim ? 'IGG BattleSimDll — total losses from the DLL; wounded/dead split is an estimate.' : 'Legacy JS Model v' + r.version + ' — estimate, not IGG\'s formula.', W / 2, 960, 22, '#8d96ab', 500, 'center');
     text('epicnerf.github.io/Onlylords-site', W / 2, 1000, 24, '#e3b35a', 700, 'center');
     return c;
   }
@@ -833,10 +945,66 @@
     }
   }
 
+  // ---------- engine bar ----------
+  function syncEngineUi() {
+    var isDll = state.engine !== 'legacy';
+    var sel = $('#engine-select'); if (sel) sel.value = isDll ? 'lordssim' : 'legacy';
+    var badge = $('#engine-badge');
+    if (badge) {
+      badge.textContent = isDll ? 'IGG BattleSimDll (live)' : 'Legacy JS estimate (not IGG)';
+      badge.className = 'badge ' + (isDll ? 'engine' : 'warn');
+    }
+    var ver = $('#engine-ver'); if (ver) ver.textContent = isDll ? 'IGG BattleSimDll' : 'Legacy JS v1.1';
+    var mw = $('#mode-wrap'); if (mw) mw.style.display = isDll ? '' : 'none';
+    var sw = $('#seed-wrap'); if (sw) sw.style.display = isDll ? '' : 'none';
+    var exw = $('#engine-extras-wrap'); if (exw) exw.style.display = isDll ? '' : 'none';
+    var bm = $('#battle-mode'); if (bm) bm.value = state.battleMode || 'campo';
+    var bs = $('#battle-seed'); if (bs) bs.value = state.battleSeed || 1;
+    var wallWrap = $('#wall-extras'); if (wallWrap) wallWrap.style.display = (isDll && state.battleMode === 'castillo') ? '' : 'none';
+    $all('[data-extra]').forEach(function (inp) {
+      var val = getPath(state.extras, inp.dataset.extra);
+      inp.value = (val === '' || val == null || val === 0) ? '' : val;
+    });
+    $all('[data-extra-text]').forEach(function (inp) {
+      inp.value = getPath(state.extras, inp.dataset.extraText) || '';
+    });
+    $all('[data-extra-check]').forEach(function (inp) {
+      inp.checked = !!getPath(state.extras, inp.dataset.extraCheck);
+    });
+  }
+  function bindEngineBar() {
+    var sel = $('#engine-select');
+    if (sel) sel.addEventListener('change', function () { state.engine = sel.value; syncEngineUi(); save(); });
+    var bm = $('#battle-mode');
+    if (bm) bm.addEventListener('change', function () { state.battleMode = bm.value; syncEngineUi(); save(); });
+    var bs = $('#battle-seed');
+    if (bs) bs.addEventListener('input', function () { state.battleSeed = Math.max(1, Math.min(1000, parseInt(bs.value, 10) || 1)); save(); });
+    var bar = $('#engine-bar');
+    if (bar) {
+      bar.addEventListener('input', function (e) {
+        if (e.target.dataset && e.target.dataset.extra) {
+          var raw = e.target.value.trim();
+          setPath(state.extras, e.target.dataset.extra, raw === '' ? '' : parseNum(raw));
+          save();
+        } else if (e.target.dataset && e.target.dataset.extraText) {
+          setPath(state.extras, e.target.dataset.extraText, e.target.value);
+          save();
+        }
+      });
+      bar.addEventListener('change', function (e) {
+        if (e.target.dataset && e.target.dataset.extraCheck) {
+          setPath(state.extras, e.target.dataset.extraCheck, !!e.target.checked);
+          save();
+        }
+      });
+    }
+    syncEngineUi();
+  }
+
   // ---------- init ----------
   renderSide('attacker'); renderSide('defender'); bindSide('attacker'); bindSide('defender');
   renderParams(); updateSplitNote(); renderWalk();
-  bindHeroes(); renderHeroes(); importProfileFromHash();
+  bindEngineBar(); bindHeroes(); renderHeroes(); importProfileFromHash();
   window.addEventListener('hashchange', importProfileFromHash);
   window.OnlyLordsApp = { state: function () { return state; }, run: run, lastResult: function () { return lastResult; }, drawCard: function () { return drawCard(lastResult, lastInput); }, parseNum: parseNum, parseTime: parseTime, importProfileText: importProfileText, renderHeroes: renderHeroes };
 })();
