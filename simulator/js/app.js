@@ -330,10 +330,8 @@
     return H.applyLineupToStats(state.attacker.stats, heroes, heroSimOpts()).stats;
   }
   function attackerStatsForLordsSim() {
-    var heroes = selectedLineupHeroes();
-    if (!heroes.length) return clone(state.attacker.stats);
-    // Apply Armaments only; BattleSimDll + bonos.py apply deployed hero skills from IGG's table when includeHeroSkills is on.
-    return H.applyLineupToStats(state.attacker.stats, heroes, { includeHeroSkills: false, boostInfoIncludesHeroSkills: false }).stats;
+    // Apply selected heroes' Armament totals only; BattleSimDll + bonos.py apply deployed hero skills from IGG's table.
+    return H.attackerStatsForBattleSim(state.attacker.stats, selectedLineupHeroes());
   }
   function parseFamiliarNames(str) {
     return String(str || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean).slice(0, 5).map(function (name) { return { name: name, n: 10 }; });

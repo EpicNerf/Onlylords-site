@@ -252,14 +252,60 @@
 
   function roundStat(n) { return Math.round(num(n) * 10000) / 10000; }
 
+  function lineStat(line) {
+    if (!line || typeof line !== 'object') return '';
+    if (line.stat != null && line.stat !== '') return String(line.stat);
+    if (line.label != null && line.label !== '') return String(line.label);
+    if (line.name != null && line.name !== '') return String(line.name);
+    if (line.key != null && line.key !== '') return String(line.key);
+    return '';
+  }
+
+  function linePct(line) {
+    if (!line || typeof line !== 'object') return 0;
+    if (line.pct != null && line.pct !== '') return num(line.pct);
+    if (line.value != null && line.value !== '') return num(line.value);
+    if (line.percent != null && line.percent !== '') return num(line.percent);
+    if (line.bonus != null && line.bonus !== '') return num(line.bonus);
+    return 0;
+  }
+
+  function normalizeArmamentLine(line) {
+    var stat = lineStat(line);
+    if (!stat) return null;
+    return { stat: stat, pct: linePct(line) };
+  }
+
   function totalsFromLines(lines) {
     var totals = {};
     (lines || []).forEach(function (line) {
-      if (!line || line.stat == null || line.stat === '') return;
-      var key = String(line.stat);
-      totals[key] = roundStat((totals[key] || 0) + num(line.pct));
+      var normalized = normalizeArmamentLine(line);
+      if (!normalized) return;
+      totals[normalized.stat] = roundStat((totals[normalized.stat] || 0) + normalized.pct);
     });
     return totals;
+  }
+
+  function totalsFromMap(map) {
+    if (!map || typeof map !== 'object' || Array.isArray(map)) return null;
+    var totals = {};
+    var found = false;
+    Object.keys(map).forEach(function (key) {
+      if (map[key] == null || typeof map[key] === 'object') return;
+      totals[key] = num(map[key]);
+      found = true;
+    });
+    return found ? totals : null;
+  }
+
+  function linesFromArmament(raw) {
+    if (Array.isArray(raw)) return raw.map(normalizeArmamentLine).filter(Boolean);
+    if (!raw || typeof raw !== 'object') return [];
+    if (Array.isArray(raw.lines)) return raw.lines.map(normalizeArmamentLine).filter(Boolean);
+    if (Array.isArray(raw.stats)) return raw.stats.map(normalizeArmamentLine).filter(Boolean);
+    if (Array.isArray(raw.bonuses)) return raw.bonuses.map(normalizeArmamentLine).filter(Boolean);
+    if (Array.isArray(raw.rows)) return raw.rows.map(normalizeArmamentLine).filter(Boolean);
+    return [];
   }
 
   function summarizeArmament(arm) {
@@ -283,14 +329,16 @@
 
   function normalizeArmament(raw) {
     if (!raw || typeof raw !== 'object') return null;
-    var lines = Array.isArray(raw.lines) ? raw.lines.map(function (line) {
-      return { stat: String(line && line.stat != null ? line.stat : ''), pct: num(line && line.pct) };
-    }).filter(function (line) { return line.stat; }) : [];
-    var totals = lines.length ? totalsFromLines(lines) : (raw.totals && typeof raw.totals === 'object' ? clone(raw.totals) : {});
+    var lines = linesFromArmament(raw);
+    var totals;
+    if (lines.length) totals = totalsFromLines(lines);
+    else if (!Array.isArray(raw) && raw.totals && typeof raw.totals === 'object') totals = clone(raw.totals);
+    else if (!Array.isArray(raw)) totals = totalsFromMap(raw.stats) || totalsFromMap(raw.bonuses) || totalsFromMap(raw.totals) || {};
+    else totals = {};
     Object.keys(totals).forEach(function (k) { totals[k] = num(totals[k]); });
     var arm = {
-      name: raw.name ? String(raw.name) : 'Armament',
-      rating: raw.rating == null || raw.rating === '' ? null : num(raw.rating),
+      name: !Array.isArray(raw) && raw.name ? String(raw.name) : 'Armament',
+      rating: Array.isArray(raw) || raw.rating == null || raw.rating === '' ? null : num(raw.rating),
       lines: lines,
       totals: totals,
       summary: ''
@@ -366,17 +414,23 @@
     return HERO_CATALOG[id] || null;
   }
 
+  function parseGradeNumber(value) {
+    if (value == null || value === '') return null;
+    var n = Number(value);
+    if (isFinite(n) && n >= 1 && n <= 5) return Math.max(1, Math.min(5, Math.round(n)));
+    var s = String(value).toLowerCase();
+    if (s.indexOf('gold') >= 0 || s.indexOf('legend') >= 0) return 5;
+    if (s.indexOf('purple') >= 0 || s.indexOf('epic') >= 0) return 4;
+    if (s.indexOf('blue') >= 0 || s.indexOf('rare') >= 0) return 3;
+    if (s.indexOf('green') >= 0 || s.indexOf('uncommon') >= 0) return 2;
+    if (s.indexOf('white') >= 0 || s.indexOf('common') >= 0) return 1;
+    return null;
+  }
+
   function gradeIndex(hero) {
-    var g = Math.round(num(hero && hero.grade));
-    if (g >= 1 && g <= 5) return g - 1;
-    if (hero && hero.gradeName) {
-      var n = String(hero.gradeName).toLowerCase();
-      if (n.indexOf('gold') >= 0 || n.indexOf('legend') >= 0) return 4;
-      if (n.indexOf('purple') >= 0 || n.indexOf('epic') >= 0) return 3;
-      if (n.indexOf('blue') >= 0 || n.indexOf('rare') >= 0) return 2;
-      if (n.indexOf('green') >= 0 || n.indexOf('uncommon') >= 0) return 1;
-    }
-    return 0;
+    var parsed = parseGradeNumber(hero && hero.grade);
+    if (parsed == null) parsed = parseGradeNumber(hero && hero.gradeName);
+    return parsed ? parsed - 1 : 0;
   }
 
   function heroSkillsActive(hero) {
@@ -412,22 +466,33 @@
 
   function heroArmamentBonuses(hero) {
     if (!hero || !hero.armament) return emptyBonuses();
-    var arm = hero.armament.totals ? hero.armament : normalizeArmament(hero.armament);
+    var arm = normalizeArmament(hero.armament);
+    if (!arm) return emptyBonuses();
     return bonusesFromTotals(arm.totals || totalsFromLines(arm.lines));
+  }
+
+  function heroArmamentRaw(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    if (raw.armament) return raw.armament;
+    if (raw.armaments) return raw.armaments;
+    return null;
   }
 
   function normalizeHero(raw) {
     if (!raw || typeof raw !== 'object') return null;
     var id = catalogId(raw) || normalizeKey(raw.name) || ('hero_' + Math.random().toString(36).slice(2, 8));
     var cat = HERO_CATALOG[id];
+    var grade = parseGradeNumber(raw.grade);
+    if (grade == null) grade = parseGradeNumber(raw.gradeName);
     var hero = {
       id: id,
       name: raw.name ? String(raw.name) : (cat ? cat.name : id),
       type: raw.type || (cat ? cat.type : ''),
-      grade: raw.grade != null ? Math.max(1, Math.min(5, Math.round(num(raw.grade) || 1))) : 5,
+      grade: grade != null ? grade : 5,
       level: raw.level != null ? Math.max(0, Math.round(num(raw.level))) : 60
     };
-    if (raw.armament) hero.armament = normalizeArmament(raw.armament);
+    var armRaw = heroArmamentRaw(raw);
+    if (armRaw) hero.armament = normalizeArmament(armRaw);
     if (raw.skills) hero.skills = clone(raw.skills);
     return hero;
   }
@@ -459,6 +524,13 @@
     return { stats: applyBonusesToStats(stats, bonuses), bonuses: bonuses };
   }
 
+  // BattleSimDll applies IGG hero battle-skill bonuses itself. Send Boost Info
+  // plus the selected lineup heroes' Armament totals only.
+  function attackerStatsForBattleSim(stats, heroes) {
+    if (!heroes || !heroes.length) return normalizeStats(stats);
+    return applyLineupToStats(stats, heroes, { includeHeroSkills: false, boostInfoIncludesHeroSkills: false }).stats;
+  }
+
   // ---------- Scout profile import ----------
   function decodeBase64Url(input) {
     var s = String(input || '').replace(/-/g, '+').replace(/_/g, '/');
@@ -488,8 +560,18 @@
     return JSON.parse(decodeBase64Url(s));
   }
 
+  function unwrapProfile(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+    if (Array.isArray(raw.heroes) || raw.stats) return raw;
+    if (raw.profile && typeof raw.profile === 'object') return unwrapProfile(raw.profile);
+    if (raw.data && typeof raw.data === 'object' && (Array.isArray(raw.data.heroes) || raw.data.stats || raw.data.profile)) {
+      return unwrapProfile(raw.data);
+    }
+    return raw;
+  }
+
   function parseProfile(input) {
-    var raw = extractProfilePayload(input);
+    var raw = unwrapProfile(extractProfilePayload(input));
     if (!raw || typeof raw !== 'object') throw new Error('Profile JSON must be an object');
     var heroes = Array.isArray(raw.heroes) ? raw.heroes.map(normalizeHero).filter(Boolean) : [];
     var stats = raw.stats ? parseBoostInfoStats(raw.stats) : null;
@@ -638,6 +720,7 @@
     lineupBonuses: lineupBonuses,
     applyBonusesToStats: applyBonusesToStats,
     applyLineupToStats: applyLineupToStats,
+    attackerStatsForBattleSim: attackerStatsForBattleSim,
     effectiveFromStats: effectiveFromStats,
     decodeBase64Url: decodeBase64Url,
     encodeBase64Url: encodeBase64Url,

@@ -409,3 +409,79 @@ test('suggestLineups on a P2P/meta Cav roster ranks real leads above Don Guapo a
   assert.ok(meta.defender.losses.total > guapoTracker.defender.losses.total);
   assert.ok(meta.effectiveAttacker.cav.atk > guapoTracker.effectiveAttacker.cav.atk);
 });
+
+test('Scout array Armament rows with label/value survive import and keep per-hero totals', () => {
+  const profile = H.parseProfile({
+    version: 1,
+    stats: blankStats(),
+    heroes: [
+      { name: 'Lore Weaver', grade: 'gold', level: 60, armament: [{ label: 'Cav ATK', value: 12.5 }, { label: 'Cav Max HP', value: 5.8 }] },
+      { id: 'don_guapo', name: 'Don Guapo', grade: 5, level: 60, armament: { name: 'Inf piece', lines: [{ label: 'Infantry ATK', value: 7.25 }] } },
+      { id: 'child_of_light', name: 'Child of Light', grade: 5, level: 60, armaments: { totals: { 'Army ATK': 3, 'Cavalry DEF': 4 } } }
+    ]
+  });
+  const lore = profile.heroes.find((h) => h.id === 'lore_weaver');
+  const guapo = profile.heroes.find((h) => h.id === 'don_guapo');
+  const child = profile.heroes.find((h) => h.id === 'child_of_light');
+  assert.equal(lore.grade, 5);
+  assert.equal(lore.armament.totals['Cav ATK'], 12.5);
+  assert.equal(lore.armament.totals['Cav Max HP'], 5.8);
+  assert.equal(H.heroArmamentBonuses(lore).typed.cav.atk, 12.5);
+  assert.equal(H.heroArmamentBonuses(lore).typed.cav.hp, 5.8);
+  assert.equal(H.heroArmamentBonuses(guapo).typed.inf.atk, 7.25);
+  assert.equal(H.heroArmamentBonuses(child).army.atk, 3);
+  assert.equal(H.heroArmamentBonuses(child).typed.cav.def, 4);
+  assert.equal(H.heroSkillBonuses(lore).army.atk, 20);
+});
+
+test('BattleSimDll attacker stats use selected imported Armaments and skip hero skill percentages', () => {
+  const profile = H.parseProfile(JSON.stringify({
+    version: 1,
+    stats: {
+      typed: {
+        inf: { atk: 100, def: 100, hp: 100 },
+        rng: { atk: 100, def: 100, hp: 100 },
+        cav: { atk: 200, def: 150, hp: 150 },
+        siege: { atk: 0, def: 0, hp: 0 }
+      },
+      army: { atk: 50, def: 40, hp: 60 }
+    },
+    heroes: [
+      { id: 'lore_weaver', name: 'Lore Weaver', grade: 5, level: 60, armament: BLOODRUSH },
+      { id: 'don_guapo', name: 'Don Guapo', grade: 5, level: 60, armament: [{ label: 'Cavalry ATK', value: 8 }] },
+      { id: 'tracker', name: 'Tracker', grade: 5, level: 60, armament: [{ label: 'Ranged ATK', value: 11 }] }
+    ]
+  }));
+  const selected = H.lineupHeroes(profile.heroes, ['lore_weaver', 'don_guapo']);
+  const dllStats = H.attackerStatsForBattleSim(profile.stats, selected);
+  const jsStats = H.applyLineupToStats(profile.stats, selected, { includeHeroSkills: true }).stats;
+  assert.equal(Math.round(dllStats.typed.cav.atk * 100) / 100, 220.92);
+  assert.equal(Math.round(dllStats.typed.cav.hp * 100) / 100, 155.8);
+  assert.equal(dllStats.typed.rng.atk, 100);
+  assert.equal(dllStats.army.atk, 50);
+  assert.equal(dllStats.army.hp, 60);
+  assert.equal(jsStats.army.atk, 70);
+  assert.equal(Math.round(jsStats.typed.cav.atk * 100) / 100, 250.92);
+
+  const hashProfile = H.parseProfileHash(H.profileToHash({
+    version: 1,
+    stats: profile.stats,
+    heroes: [
+      { id: 'lore_weaver', grade: 5, armament: [{ label: 'Cav ATK', value: 12.5 }] },
+      { id: 'don_guapo', grade: 5, armament: BLOODRUSH }
+    ]
+  }));
+  const fromHash = H.attackerStatsForBattleSim(hashProfile.stats, H.lineupHeroes(hashProfile.heroes, ['lore_weaver']));
+  assert.equal(Math.round(fromHash.typed.cav.atk * 100) / 100, 212.5);
+  assert.equal(fromHash.typed.cav.hp, 150);
+
+  const wrapped = H.parseProfile({
+    ok: true,
+    profile: {
+      version: 1,
+      stats: profile.stats,
+      heroes: [{ id: 'lore_weaver', grade: 5, armament: [{ label: 'Cavalry ATK', value: 9.5 }] }]
+    }
+  });
+  assert.equal(wrapped.heroes[0].armament.totals['Cavalry ATK'], 9.5);
+});
