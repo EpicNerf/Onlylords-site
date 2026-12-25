@@ -14,12 +14,12 @@ The root `index.html` welcome page is unchanged.
 | `js/lords-sim-client.js` | Browser/Node client for the live BattleSimDll server. Maps OnlyLords inputs to `/api/simulate` and converts DLL totals into the simulator result shape. |
 | `js/battle-engine.js` | Legacy JS battle approximation (model v1.1). Used only when the visitor explicitly selects the offline estimate. |
 | `js/presets.js` | Sep 2026 mix (default), Jun 2026 Cav blast, neutral/equal, older Cav profiles, and Inf : Rng : Cav ratios including 569 and 20/30/50. |
-| `js/heroes.js` | Scout v1.6.13 profile import, per-hero Armament stats, 5-hero lineup bonuses, and lineup optimizer. |
+| `js/heroes.js` | Scout v1.6.13 profile import, per-hero Armament stats, 5-hero lineup bonuses, and lineup optimizer. Imported Armaments accept Scout `lines`/`totals` plus `{label, value}` rows. BattleSimDll attacker stats add those Armament totals for the five selected heroes and leave IGG hero skills to the live engine. |
 | `js/app.js` | UI: one-tap stat presets, formations, wounded/dead results, Heroes & Armaments, calibration log, walk-time tab. |
 | `assets/` | Nerf'd Warbook logo and banner, sized for the simulator header. |
 | `tests/battle-engine.test.mjs` | Node tests (`npm test`). |
 | `tests/lords-sim-client.test.mjs` | Maps the December 24 field-fight inputs to BattleSimDll and converts the known loss totals. |
-| `tests/heroes-armaments.test.mjs` | Scout profile import, Armament totals, Eric’s mix-hero scenario, and lineup optimizer. |
+| `tests/heroes-armaments.test.mjs` | Scout profile import, Armament totals, Eric’s mix-hero scenario, lineup optimizer, and BattleSimDll attacker stats from imported per-hero Armaments. |
 | `scripts/build-standalone.js` | Rebuilds the single-file HTML (`npm run build`). |
 
 ## Verified facts the engine uses
@@ -33,6 +33,10 @@ The root `index.html` welcome page is unchanged.
 
 ## Combat engine
 The Simulator tab defaults to the live BattleSimDll server. If that server fails, the page shows an error and does not silently substitute the old JS formula. Choose **Legacy JS estimate (offline, not IGG)** to run the previous model on purpose.
+
+Scout profile import (paste, `.json` upload, or `#profile=` link) keeps each hero’s Armament. For BattleSimDll, attacker stats are Boost Info plus the Armament totals of the five selected lineup heroes. Hero battle-skill percentages are not added on that path, because the live engine applies IGG’s skill table itself. Defender heroes are not sent.
+
+A saved Scout profile can be loaded by opening a simulator `#profile=` link that already contains the profile JSON. The public simulator does not fetch `https://onlylords-warbot-relay.fly.dev/api/profile` and does not embed a guild room code.
 
 ## Legacy JS approximations (all tunable in the app's "Model Assumptions" drawer)
 These knobs apply to the offline JS estimate. Counter bonus 1.5×, countered penalty 0.75×, DEF factor 4, HP weight 1.0, damage scale 1.0, morale break 100% (off), walkback warning 60%, attacker wounded 60%, infirmary beds shared proportionally. The JS model does not replace BattleSimDll.

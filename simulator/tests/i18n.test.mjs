@@ -148,6 +148,8 @@ test('switching to Arabic enables RTL, translates UI, and leaves Scout profile i
   const parsed = H.parseProfileHash(win.location.hash);
   assert.equal(parsed.heroes.length, 1);
   assert.equal(parsed.heroes[0].name, 'Lore Weaver');
+  assert.equal(parsed.heroes[0].grade, 5);
+  assert.equal(parsed.heroes[0].armament.totals['Cav ATK'], 12.5);
 
   // Switch back to English
   win.OnlyLordsI18n.set('en');
