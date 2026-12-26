@@ -167,11 +167,28 @@
     var s = state[side], el = $('#side-' + side);
     $('[data-total]', el).textContent = fmt(E.totalTroops(s.troops)) + ' troops';
     TYPES.forEach(function (ty) { var c = $('[data-sum="' + ty + '"]', el); if (c) c.textContent = compact(E.typeTotal(s.troops, ty)); });
+    var isDll = state.engine !== 'legacy';
     var statsForEff = s.stats;
-    if (side === 'attacker') statsForEff = attackerStatsForSim();
+    var selHeroes = side === 'attacker' ? selectedLineupHeroes() : [];
+    var armBonuses = selHeroes.length ? H.lineupBonuses(selHeroes, { includeHeroSkills: false, boostInfoIncludesHeroSkills: false }) : null;
+    var armSummary = armBonuses ? H.formatBonusSummary(armBonuses) : '';
+    if (side === 'attacker') statsForEff = isDll ? attackerStatsForLordsSim() : attackerStatsForSim();
     var eff = E.effectiveBonuses(statsForEff);
     var effEl = $('[data-eff]', el);
-    if (effEl) effEl.innerHTML = 'Effective totals used by the engine: ' + E.SOLDIERS.map(function (ty) { return '<span class="dot ' + ty + '"></span>' + SHORT[ty] + ' <b>' + eff[ty].atk.toFixed(0) + '/' + eff[ty].def.toFixed(0) + '/' + eff[ty].hp.toFixed(0) + '</b>'; }).join(' · ') + ' <span class="muted">(ATK/DEF/HP %)</span>' + (side === 'attacker' && selectedLineupHeroes().length ? ' <span class="muted">· includes selected heroes and Armaments</span>' : '');
+    if (effEl) {
+      var prefix = (side === 'attacker' && isDll) ? 'Stats sent to BattleSimDll: ' : 'Effective totals used by the engine: ';
+      var tail = '';
+      if (side === 'attacker' && selHeroes.length) {
+        if (isDll) {
+          tail = armSummary
+            ? ' <span class="muted">· includes Armaments (' + esc(armSummary) + '); IGG engine adds hero skills</span>'
+            : ' <span class="muted">· ' + selHeroes.length + ' hero' + (selHeroes.length === 1 ? '' : 'es') + ' selected (0% rally combat Armament bonus); IGG engine adds hero skills</span>';
+        } else {
+          tail = ' <span class="muted">· includes selected Legacy JS hero skills' + (armSummary ? ' + Armaments (' + esc(armSummary) + ')' : '') + '</span>';
+        }
+      }
+      effEl.innerHTML = prefix + E.SOLDIERS.map(function (ty) { return '<span class="dot ' + ty + '"></span>' + SHORT[ty] + ' <b>' + eff[ty].atk.toFixed(1) + '/' + eff[ty].def.toFixed(1) + '/' + eff[ty].hp.toFixed(1) + '</b>'; }).join(' · ') + ' <span class="muted">(ATK/DEF/HP %)</span>' + tail;
+    }
     var beds = $('[data-beds]', el);
     if (beds) {
       var open = Math.max(0, parseNum(s.infirmaryCapacity) - parseNum(s.currentWounded));
@@ -330,16 +347,14 @@
     return H.applyLineupToStats(state.attacker.stats, heroes, heroSimOpts()).stats;
   }
   function attackerStatsForLordsSim() {
-    var heroes = selectedLineupHeroes();
-    if (!heroes.length) return clone(state.attacker.stats);
-    // Apply Armaments only; BattleSimDll + bonos.py apply deployed hero skills from IGG's table when includeHeroSkills is on.
-    return H.applyLineupToStats(state.attacker.stats, heroes, { includeHeroSkills: false, boostInfoIncludesHeroSkills: false }).stats;
+    // Apply selected heroes' Armament totals only; BattleSimDll + bonos.py apply deployed hero skills from IGG's table.
+    return H.attackerStatsForBattleSim(state.attacker.stats, selectedLineupHeroes());
   }
   function parseFamiliarNames(str) {
     return String(str || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean).slice(0, 5).map(function (name) { return { name: name, n: 10 }; });
   }
   function buildLordsSimOpts() {
-    var heroes = selectedLineupHeroes().map(function (h) { return { slug: h.id, name: h.name, grade: h.grade || 5 }; });
+    var heroes = selectedLineupHeroes().map(function (h) { return { slug: h.id, name: h.name, grade: H.battleSimGrade(h) }; });
     var exA = (state.extras && state.extras.attacker) || {};
     var exD = (state.extras && state.extras.defender) || {};
     var exW = (state.extras && state.extras.wall) || {};
@@ -393,12 +408,43 @@
       '<button type="button" class="btn ghost" id="btn-run-legacy">Run Legacy JS Estimate (not IGG)</button></div></div>';
   }
   var runSeq = 0;
+  var lastRunMeta = null;
+  function captureRunMeta(input, opts, isDll) {
+    var sel = selectedLineupHeroes();
+    var armBonuses = H.lineupBonuses(sel, { includeHeroSkills: false, boostInfoIncludesHeroSkills: false });
+    return {
+      isDll: !!isDll,
+      baseStats: clone(state.attacker.stats),
+      sentStats: clone(input.attacker.stats),
+      armamentBonuses: armBonuses,
+      armamentSummary: H.formatBonusSummary(armBonuses),
+      combatTotal: H.rallyCombatTotal(armBonuses),
+      heroes: sel.map(function (h) {
+        var st = H.heroArmamentStatus(h);
+        return {
+          id: h.id,
+          name: h.name,
+          originalGrade: h.gradeUnknown ? 0 : h.grade,
+          sentGrade: H.battleSimGrade(h),
+          level: h.level,
+          armState: st.state,
+          combatTotal: st.combatTotal,
+          combatSummary: st.summary,
+          ignoredCount: st.ignoredCount
+        };
+      }),
+      input: clone(input),
+      opts: opts ? clone(opts) : null,
+      compareWithoutArmaments: null
+    };
+  }
   function runLegacy(scroll) {
     lastInput = buildInput(false);
+    lastRunMeta = captureRunMeta(lastInput, null, false);
     lastResult = E.simulate(lastInput);
     lastResult.isLordsSim = false;
     lastResult.engine = 'Legacy JS v' + lastResult.version;
-    renderResults(lastResult, lastInput);
+    renderResults(lastResult, lastInput, lastRunMeta);
     if (scroll) scrollToResults();
   }
   function run(scroll) {
@@ -417,11 +463,13 @@
     if (btn) { btn.disabled = true; btn.textContent = '⏳ Running BattleSimDll…'; }
     var input = buildInput(true);
     var opts = buildLordsSimOpts();
+    var meta = captureRunMeta(input, opts, true);
     SC.simulateRemote(input, opts).then(function (resp) {
       if (seq !== runSeq) return;
       lastInput = input;
       lastResult = resp.result;
-      renderResults(lastResult, lastInput);
+      lastRunMeta = meta;
+      renderResults(lastResult, lastInput, lastRunMeta);
       if (scroll) scrollToResults();
     }).catch(function (err) {
       if (seq !== runSeq) return;
@@ -429,6 +477,20 @@
       if (scroll) scrollToResults();
     }).finally(function () {
       if (seq === runSeq && btn) { btn.disabled = false; btn.textContent = origText || '⚔ Simulate'; }
+    });
+  }
+  function runCompareWithoutArmaments() {
+    if (!SC || !lastResult || !lastRunMeta || !lastRunMeta.isDll || !lastRunMeta.opts) return;
+    var btn = $('#btn-compare-no-arm');
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Running BattleSimDll without Armaments…'; }
+    var noArmInput = clone(lastRunMeta.input);
+    noArmInput.attacker.stats = clone(lastRunMeta.baseStats);
+    SC.simulateRemote(noArmInput, lastRunMeta.opts).then(function (resp) {
+      lastRunMeta.compareWithoutArmaments = resp.result;
+      renderResults(lastResult, lastInput, lastRunMeta);
+    }).catch(function (err) {
+      toast('Comparison failed: ' + (err && err.message ? err.message : String(err)));
+      if (btn) { btn.disabled = false; btn.textContent = '⚖ Compare without Armaments (re-runs BattleSimDll)'; }
     });
   }
   $('#run').addEventListener('click', function () { run(true); });
@@ -460,7 +522,71 @@
     }).join('') + '</div>';
   }
 
-  function renderResults(r, input) {
+  function renderResultArmamentsHtml(r, meta) {
+    if (!meta) return '';
+    var hasHeroes = meta.heroes && meta.heroes.length > 0;
+    var hasArm = meta.combatTotal > 0;
+    var h = '<div class="result-arm-box' + (hasArm ? '' : ' none') + '">';
+    h += '<h3>' + (hasArm ? '✓ Attacker Heroes &amp; Armaments Counted in This Fight' : 'Attacker Heroes &amp; Armaments in This Fight') + '</h3>';
+    if (!hasHeroes) {
+      h += '<p class="muted small">No Scout heroes were selected for this fight, so <b>0% Armament bonuses</b> were added to Attacker stats.</p></div>';
+      return h;
+    }
+    h += '<div class="result-hero-list">';
+    meta.heroes.forEach(function (hero) {
+      var cls = hero.armState === 'combat' ? 'ok' : (hero.armState === 'missing' ? 'warn' : '');
+      var tag = hero.armState === 'combat'
+        ? ('✓ ' + hero.combatSummary)
+        : (hero.armState === 'missing' ? '⚠ No Armament saved' : '0% rally combat');
+      var gWarn = hero.originalGrade === 0 ? ' · ⚠ G0 ranked as Common' : '';
+      h += '<span class="result-hero-pill ' + cls + '"><b>' + esc(hero.name) + '</b> · ' + esc(tag + gWarn) + '</span>';
+    });
+    h += '</div>';
+    if (hasArm) {
+      h += '<div class="stat-delta-row"><b>Armament bonuses added to Attacker:</b> ' + esc(meta.armamentSummary) + '</div>';
+    } else {
+      h += '<div class="stat-delta-row"><b>Armament bonuses added to Attacker:</b> None (0% rally combat stats from selected heroes).</div>';
+    }
+    var baseEff = E.effectiveBonuses(meta.baseStats);
+    var sentEff = E.effectiveBonuses(meta.sentStats);
+    h += '<div class="stat-delta-row"><b>' + (r.isLordsSim ? 'Stats sent to BattleSimDll' : 'Stats used by Legacy JS') + ':</b> ' +
+      E.SOLDIERS.map(function (ty) {
+        var bStr = baseEff[ty].atk.toFixed(1) + '/' + baseEff[ty].def.toFixed(1) + '/' + baseEff[ty].hp.toFixed(1);
+        var sStr = sentEff[ty].atk.toFixed(1) + '/' + sentEff[ty].def.toFixed(1) + '/' + sentEff[ty].hp.toFixed(1);
+        return '<span class="dot ' + ty + '"></span>' + SHORT[ty] + ' ' + (bStr === sStr ? ('<b>' + sStr + '</b>') : (bStr + ' → <b>' + sStr + '</b>'));
+      }).join(' · ') + ' <span class="muted">(ATK/DEF/HP %)</span></div>';
+    if (r.isLordsSim) {
+      h += '<div class="audit-note">IGG BattleSimDll adds deployed hero battle skills on the server. Defender heroes are not sent.</div>';
+    }
+    var missingSelected = meta.heroes.filter(function (x) { return x.armState === 'missing'; });
+    if (missingSelected.length) {
+      h += '<div class="audit-warn" style="margin-top:6px">⚠ ' + missingSelected.length + ' selected hero' + (missingSelected.length === 1 ? '' : 'es') + ' had no saved Armament (' + esc(missingSelected.map(function (x) { return x.name; }).join(', ')) + '), so 0% Armament bonus was added for them.</div>';
+    }
+    var g0Selected = meta.heroes.filter(function (x) { return x.originalGrade === 0; });
+    if (g0Selected.length) {
+      h += '<div class="audit-warn" style="margin-top:6px">⚠ Grade 0 was saved for ' + esc(g0Selected.map(function (x) { return x.name; }).join(', ')) + '. BattleSimDll scores grade 0 like Common, so ranking uses Common skill values until the real grade is scanned. Gold heroes would be understated.</div>';
+    }
+    if (r.isLordsSim && hasArm) {
+      if (meta.compareWithoutArmaments) {
+        var cmp = meta.compareWithoutArmaments;
+        var defDelta = r.defender.losses.total - cmp.defender.losses.total;
+        var attDelta = r.attacker.losses.total - cmp.attacker.losses.total;
+        h += '<div class="arm-compare-box"><b>⚖ Armament Impact (same BattleSimDll fight, same 5 heroes &amp; seed, with vs without Armaments):</b>';
+        h += '<div class="arm-compare-grid">';
+        h += '<div class="arm-compare-cell"><div class="l">Defender losses</div><div class="n">' + fmt(cmp.defender.losses.total) + ' → ' + fmt(r.defender.losses.total) + ' (' + (defDelta >= 0 ? '+' : '') + fmt(defDelta) + ')</div></div>';
+        h += '<div class="arm-compare-cell"><div class="l">Attacker losses</div><div class="n">' + fmt(cmp.attacker.losses.total) + ' → ' + fmt(r.attacker.losses.total) + ' (' + (attDelta >= 0 ? '+' : '') + fmt(attDelta) + ')</div></div>';
+        h += '<div class="arm-compare-cell"><div class="l">Verdict</div><div class="n">' + esc(cmp.verdict) + ' → ' + esc(r.verdict) + '</div></div>';
+        h += '</div></div>';
+      } else {
+        h += '<div class="row wrap" style="margin-top:8px"><button type="button" class="btn sm" id="btn-compare-no-arm">⚖ Compare without Armaments (re-runs BattleSimDll)</button></div>';
+      }
+    }
+    h += '</div>';
+    return h;
+  }
+
+  function renderResults(r, input, meta) {
+    meta = meta || lastRunMeta;
     var el = $('#results'); el.classList.remove('hidden');
     var inf = r.defender.infirmary;
     var cBadge = r.counter.label === 'Counter Advantage' ? 'good' : r.counter.label === 'Countered' ? 'bad' : r.counter.label === 'Mixed Front' ? 'warn' : 'neu';
@@ -477,6 +603,7 @@
     h += '<div class="kpi red"><div class="l">Def reds (dead)</div><div class="n">' + compact(inf.deadTotal) + '</div><div class="small muted">overflow past infirmary</div></div>';
     h += '<div class="kpi"><div class="l">Attacker losses</div><div class="n">' + compact(r.attacker.losses.total) + '</div><div class="small muted">' + pct(r.attacker.lossPct) + ' of ' + compact(r.attacker.start) + '</div></div>';
     h += '<div class="kpi"><div class="l">Defender losses</div><div class="n">' + compact(r.defender.losses.total) + '</div><div class="small muted">' + pct(r.defender.lossPct) + ' of ' + compact(r.defender.start) + '</div></div></div>';
+    h += renderResultArmamentsHtml(r, meta);
     h += '<p class="estimate">Attacker wounded and dead use a <b>' + esc(sp.label) + '</b> estimate calibrated to Eric\'s rally reports. This is not IGG\'s exact hidden server formula. Wonder vs Castle rallies can differ — adjust Attacker losses wounded (%) in Model Assumptions.</p>';
     h += '<div class="row wrap"><button class="btn" id="btn-png">🖼 Result card PNG</button><button class="btn" id="btn-copy">📋 Copy for Discord</button><button class="btn" id="btn-log">📓 Log real report</button></div>';
     if (r.isLordsSim) {
@@ -519,6 +646,7 @@
     else if (b.id === 'btn-log') openLogDialog();
     else if (b.id === 'btn-retry-dll') run(false);
     else if (b.id === 'btn-run-legacy') runLegacy(false);
+    else if (b.id === 'btn-compare-no-arm') runCompareWithoutArmaments();
   });
 
   function summaryText(r, input) {
@@ -528,6 +656,10 @@
       'Defender: ' + compact(r.defender.start) + ' in ' + E.FORMATIONS[input.defender.formation].name + ' → loses ' + compact(r.defender.losses.total) + ' (' + pct(r.defender.lossPct) + ')\n' +
       'Infirmary: ' + compact(inf.woundedTotal) + ' wounded · ' + compact(inf.deadTotal) + ' reds\n' +
       r.counter.label + ': ' + TN[r.counter.mainType] + ' vs ' + r.counter.defenderFront.map(function (t) { return TN[t]; }).join('+') + ' front\n' +
+      (lastRunMeta && lastRunMeta.heroes && lastRunMeta.heroes.length
+        ? ('Attacker heroes: ' + lastRunMeta.heroes.map(function (h) { return h.name; }).join(', ') +
+          (lastRunMeta.armamentSummary ? (' | Armaments: ' + lastRunMeta.armamentSummary) : ' | Armaments: 0% rally combat') + '\n')
+        : '') +
       (r.isLordsSim
         ? '_IGG BattleSimDll (LordsSim). Total losses from the DLL; attacker wounded/dead is an OnlyLords estimate._'
         : '_Legacy JS Model v' + r.version + ' approximation (not IGG). Attacker wounded/dead is an estimate calibrated to rally reports._');
@@ -734,26 +866,34 @@
     lineup[index] = heroId || '';
     state.rally.lineup = lineup;
   }
+  var heroFilter = 'all';
+  var heroSearch = '';
   function applyImportedProfile(profile, source) {
     state.rally.roster = (profile.heroes || []).map(function (h) { return H.normalizeHero(h); }).filter(Boolean);
-    var ids = state.rally.roster.map(function (h) { return h.id; });
-    var next = [];
-    (state.rally.lineup || []).forEach(function (id) { if (id && ids.indexOf(id) >= 0 && next.indexOf(id) < 0) next.push(id); });
-    state.rally.roster.forEach(function (h) { if (next.length < 5 && next.indexOf(h.id) < 0) next.push(h.id); });
-    while (next.length < 5) next.push('');
-    state.rally.lineup = next.slice(0, 5);
-    if (profile.stats) {
+    state.rally.lineup = H.selectDefaultLineup(state.rally.roster, state.rally.lineup, { mode: state.battleMode || 'campo', attackerTroops: state.attacker.troops });
+    var hasStats = !!(profile.stats && H.hasBoostStats(profile.stats));
+    if (hasStats) {
       state.attacker.stats = clone(profile.stats);
       state.attacker.statProfile = '';
       state.attacker.label = 'Imported Scout Boost Info war stats';
+      state.rally.statsSkippedZero = false;
       renderSide('attacker');
+    } else if (profile.stats) {
+      state.rally.statsSkippedZero = true;
+    } else {
+      state.rally.statsSkippedZero = false;
     }
     state.rally.importedAt = new Date().toISOString();
     state.rally.source = source || 'import';
     persistRally();
     renderHeroes();
     updateSideSummary('attacker');
-    toast('Imported ' + state.rally.roster.length + ' hero' + (state.rally.roster.length === 1 ? '' : 'es'));
+    var audit = H.inspectProfile({ heroes: state.rally.roster, stats: profile.stats });
+    var msg = 'Imported ' + audit.heroCount + ' heroes (' + audit.withArmamentCount + ' with Armaments';
+    if (audit.missingArmamentHeroes.length) msg += ', ' + audit.missingArmamentHeroes.length + ' missing';
+    msg += ')';
+    if (state.rally.statsSkippedZero) msg += ' — kept current Attacker stats (file had 0% stats)';
+    toast(msg);
   }
   function importProfileText(text, source) {
     try {
@@ -782,7 +922,61 @@
   function renderHeroes() {
     var status = $('#heroes-status');
     var roster = state.rally.roster || [];
-    if (status) status.textContent = roster.length ? (roster.length + ' heroes imported' + (state.rally.source ? ' · ' + state.rally.source : '')) : 'No Scout profile imported yet';
+    var audit = H.inspectProfile({ heroes: roster, stats: state.rally.statsSkippedZero ? null : state.attacker.stats });
+    if (status) {
+      status.textContent = roster.length
+        ? (audit.heroCount + ' heroes imported · ' + audit.withArmamentCount + ' with Armaments (' + audit.withCombatArmamentCount + ' combat)' + (state.rally.source ? ' · ' + state.rally.source : ''))
+        : 'No Scout profile imported yet';
+    }
+    var auditEl = $('#profile-audit');
+    if (auditEl) {
+      if (!roster.length) {
+        auditEl.classList.add('hidden');
+        auditEl.innerHTML = '';
+      } else {
+        auditEl.classList.remove('hidden');
+        var ah = '<div class="audit-pills">';
+        ah += '<span class="slot-flag ok">' + audit.withCombatArmamentCount + ' combat Armaments</span>';
+        ah += '<span class="slot-flag muted">' + audit.nonCombatOnlyHeroes.length + ' non-combat only</span>';
+        if (audit.missingArmamentHeroes.length) ah += '<span class="slot-flag warn">⚠ ' + audit.missingArmamentHeroes.length + ' missing Armament</span>';
+        if (audit.gradeZeroHeroes.length) ah += '<span class="slot-flag warn">⚠ ' + audit.gradeZeroHeroes.length + ' saved at Grade 0</span>';
+        ah += '</div>';
+        if (state.rally.statsSkippedZero) {
+          var curLabel = (state.attacker.statProfile && P.STAT_PROFILES[state.attacker.statProfile])
+            ? P.STAT_PROFILES[state.attacker.statProfile].name
+            : (state.attacker.label || 'Custom stats');
+          ah += '<div class="audit-warn">⚠ Boost Info stats in this Scout file are all 0% — kept your current Attacker stats (<b>' + esc(curLabel) + '</b>) so your fight is not zeroed out. Pick a stat preset or edit Attacker stats below if needed.</div>';
+        }
+        if (audit.missingArmamentHeroes.length) {
+          ah += '<div class="audit-warn">⚠ Missing saved Armament (' + audit.missingArmamentHeroes.length + '): <b>' + esc(audit.missingArmamentHeroes.join(', ')) + '</b>. Selecting any of these adds 0% Armament bonus until scanned or edited manually.</div>';
+        }
+        if (audit.gradeZeroHeroes.length) {
+          ah += '<div class="audit-note">Grade 0 saved for ' + esc(audit.gradeZeroHeroes.join(', ')) + ': BattleSimDll scores grade 0 like Common, so suggestions rank those heroes at Common skill values until the real grade is scanned.' + (audit.levelZeroCount ? (' ' + audit.levelZeroCount + ' heroes have Lv 0 (BattleSimDll does not use hero level).') : '') + '</div>';
+        }
+        auditEl.innerHTML = ah;
+      }
+    }
+    var sel = selectedLineupHeroes();
+    var sumEl = $('#lineup-armament-summary');
+    if (sumEl) {
+      if (!sel.length) {
+        sumEl.classList.add('hidden');
+        sumEl.innerHTML = '';
+      } else {
+        sumEl.classList.remove('hidden');
+        var b = H.lineupBonuses(sel, { includeHeroSkills: false, boostInfoIncludesHeroSkills: false });
+        var bStr = H.formatBonusSummary(b);
+        var missSel = sel.filter(function (h) { return !h.armament; });
+        var nonCombSel = sel.filter(function (h) { return h.armament && H.heroArmamentStatus(h).state === 'non_combat'; });
+        var isDll = state.engine !== 'legacy';
+        sumEl.className = 'arm-summary-bar' + ((missSel.length || !bStr) ? ' warn' : '');
+        var sh = '<div><b>Active Armament bonus added to Attacker (' + sel.length + ' selected):</b> ' + (bStr ? esc(bStr) : '0% rally combat stats') + '</div>';
+        sh += '<div class="audit-note">' + (isDll ? 'Sent to IGG BattleSimDll on top of Attacker Boost Info (IGG engine adds hero battle skills itself).' : 'Added by Legacy JS alongside JS hero skills.') + '</div>';
+        if (missSel.length) sh += '<div class="audit-note" style="color:#ffd494">⚠ Missing Armament in lineup: ' + esc(missSel.map(function (h) { return h.name; }).join(', ')) + '</div>';
+        if (nonCombSel.length) sh += '<div class="audit-note">Non-combat Armament only (0% rally bonus): ' + esc(nonCombSel.map(function (h) { return h.name; }).join(', ')) + '</div>';
+        sumEl.innerHTML = sh;
+      }
+    }
     var tog = $('#hero-skills-toggle');
     if (tog) tog.checked = !!state.rally.includeHeroSkills && !state.rally.boostInfoIncludesHeroSkills;
     var slots = $('#lineup-slots');
@@ -791,26 +985,63 @@
         var id = state.rally.lineup[i] || '';
         var hero = findHero(id);
         var opts = '<option value="">— empty slot —</option>' + roster.map(function (h) {
-          return '<option value="' + esc(h.id) + '"' + (h.id === id ? ' selected' : '') + '>' + esc(h.name) + ' · G' + h.grade + ' Lv' + h.level + '</option>';
+          var st = H.heroArmamentStatus(h);
+          var tag = st.state === 'combat' ? (' · +' + st.combatTotal.toFixed(1) + '%') : (st.state === 'missing' ? ' · NO ARM' : ' · non-combat');
+          return '<option value="' + esc(h.id) + '"' + (h.id === id ? ' selected' : '') + '>' + esc(h.name) + ' · ' + (h.gradeUnknown ? 'G0?' : ('G' + h.grade)) + tag + '</option>';
         }).join('');
         var body = '<div class="slot" data-slot="' + i + '"><div class="slothead"><b>Hero ' + (i + 1) + '</b><select data-slot-hero="' + i + '">' + opts + '</select></div>';
         if (hero) {
+          var st = H.heroArmamentStatus(hero);
           var grade = H.GRADE_NAMES[hero.grade] || ('Grade ' + hero.grade);
           body += '<div class="muted small">' + esc(hero.name) + ' · ' + esc(grade) + ' · Lv ' + hero.level + (hero.type ? ' · ' + esc(hero.type) : '') + '</div>';
+          body += '<div class="slot-flags">';
+          if (st.state === 'combat') body += '<span class="slot-flag ok">✓ Rally bonus: ' + esc(st.summary) + '</span>';
+          else if (st.state === 'non_combat') body += '<span class="slot-flag muted">0% rally combat (non-combat stats only)</span>';
+          else body += '<span class="slot-flag warn">⚠ No Armament saved</span>';
+          if (hero.gradeUnknown || hero.grade === 0) body += '<span class="slot-flag warn">⚠ Grade 0 saved → ranked as Common</span>';
+          body += '</div>';
           if (hero.armament) body += '<div class="arm-badge">' + esc(hero.armament.summary || H.summarizeArmament(hero.armament)) + '</div>';
-          else body += '<div class="muted small">No Armament equipped</div>';
           body += '<div class="row wrap"><button type="button" class="btn sm" data-edit-hero="' + esc(hero.id) + '">' + (state.rally.editingHeroId === hero.id ? 'Hide Armament editor' : 'Edit Armament') + '</button></div>';
           if (state.rally.editingHeroId === hero.id) body += armamentEditorHtml(hero);
         }
         return body + '</div>';
       }).join('');
     }
+    var ctrlEl = $('#hero-roster-controls');
+    if (ctrlEl) {
+      if (!roster.length) ctrlEl.classList.add('hidden');
+      else {
+        ctrlEl.classList.remove('hidden');
+        var counts = { all: audit.heroCount, combat: audit.withCombatArmamentCount, non_combat: audit.nonCombatOnlyHeroes.length, missing: audit.missingArmamentHeroes.length };
+        var labels = { all: 'All', combat: 'Combat Armaments', non_combat: 'Non-combat only', missing: 'Missing Armament' };
+        $all('[data-hero-filter]', ctrlEl).forEach(function (btn) {
+          var fk = btn.dataset.heroFilter;
+          btn.textContent = labels[fk] + ' (' + counts[fk] + ')';
+          btn.classList.toggle('on', fk === heroFilter);
+        });
+      }
+    }
     var rosterEl = $('#hero-roster');
     if (rosterEl) {
-      rosterEl.innerHTML = roster.map(function (h) {
+      var q = String(heroSearch || '').trim().toLowerCase();
+      var filtered = roster.filter(function (h) {
+        var st = H.heroArmamentStatus(h);
+        if (heroFilter !== 'all' && st.state !== heroFilter) return false;
+        if (q) {
+          var hay = (h.name + ' ' + (h.type || '') + ' ' + (h.armament ? (h.armament.name + ' ' + h.armament.summary) : 'missing no armament')).toLowerCase();
+          if (hay.indexOf(q) < 0) return false;
+        }
+        return true;
+      });
+      rosterEl.innerHTML = filtered.length ? filtered.map(function (h) {
         var on = state.rally.lineup.indexOf(h.id) >= 0;
-        return '<button type="button" class="hero-chip' + (on ? ' on' : '') + '" data-toggle-hero="' + esc(h.id) + '">' + esc(h.name) + (h.armament ? ' · ' + esc(h.armament.name) : '') + '</button>';
-      }).join('');
+        var st = H.heroArmamentStatus(h);
+        var cls = 'hero-chip' + (on ? ' on' : '') + (st.state === 'missing' ? ' missing' : st.state === 'non_combat' ? ' noncombat' : '');
+        var tag = st.state === 'combat'
+          ? '<span class="chip-tag combat">+' + st.combatTotal.toFixed(1) + '%</span>'
+          : (st.state === 'missing' ? '<span class="chip-tag missing">missing</span>' : '<span class="chip-tag noncombat">non-combat</span>');
+        return '<button type="button" class="' + cls + '" data-toggle-hero="' + esc(h.id) + '">' + esc(h.name) + tag + '</button>';
+      }).join('') : (roster.length ? '<div class="muted small">No heroes match this filter.</div>' : '');
     }
   }
   function writeArmamentFromEditor(hero, editor) {
@@ -848,27 +1079,82 @@
       state.rally.boostInfoIncludesHeroSkills = !e.target.checked;
       persistRally(); updateSideSummary('attacker');
     });
-    $('#suggest-lineup').addEventListener('click', function () {
-      if (!state.rally.roster.length) { toast('Import a Scout profile first'); return; }
-      var input = {
-        attacker: { troops: clone(state.attacker.troops), formation: state.attacker.formation, stats: clone(state.attacker.stats) },
-        defender: { troops: clone(state.defender.troops), formation: state.defender.formation, stats: clone(state.defender.stats), infirmaryCapacity: parseNum(state.defender.infirmaryCapacity), currentWounded: parseNum(state.defender.currentWounded) },
-        params: clone(state.params)
-      };
-      var ranked = H.suggestLineups(state.rally.roster, input, heroSimOpts());
-      if (!ranked.length) { toast('No lineups to rank'); return; }
+    function modeDisplayName(m) {
+      if (m === 'wonder') return 'Wonder';
+      if (m === 'castillo') return 'Castle';
+      return 'Field';
+    }
+    function renderSuggestRows(ranked, meta) {
+      var box = $('#lineup-suggest');
+      if (!box) return;
       var best = ranked[0];
       var next = best.ids.slice();
       while (next.length < 5) next.push('');
       state.rally.lineup = next;
       persistRally(); renderHeroes(); updateSideSummary('attacker');
-      var box = $('#lineup-suggest');
-      box.innerHTML = '<p>Ranked 5-hero lineups</p><ol class="suggest-list">' +
-        ranked.slice(0, 5).map(function (row) {
-          return '<li>' + esc(row.names.join(', ')) + ' · ' + esc(row.verdict) + ' · Cav ATK ' + row.effectiveCavAtk.toFixed(1) + '% · def −' + fmt(row.defenderLosses) + '</li>';
+      var headerNote = meta.isDll
+        ? ('IGG BattleSimDll · ' + esc(modeDisplayName(meta.mode)) + ' · realistic rally comps only (top ' + meta.evaluatedCount + ' candidates ranked by DLL)')
+        : ('Legacy JS estimate (not IGG) · ' + esc(modeDisplayName(meta.mode)) + ' · realistic rally comps only' + (meta.fallbackReason ? (' · ' + esc(meta.fallbackReason)) : ''));
+      box.innerHTML = '<p>Ranked 5-hero lineups <span class="muted small">(' + headerNote + ')</span></p><ol class="suggest-list">' +
+        ranked.slice(0, 5).map(function (row, idx) {
+          var g0Note = row.hasGradeUnknown ? ' · <span class="audit-warn" style="display:inline-block;white-space:nowrap;padding:1px 6px;margin:0">⚠ G0 as Common</span>' : '';
+          var statPart = meta.isDll
+            ? ('atk −' + fmt(row.attackerLosses) + ' · def −' + fmt(row.defenderLosses))
+            : ('Cav ATK ' + row.effectiveCavAtk.toFixed(1) + '% · atk −' + fmt(row.attackerLosses) + ' · def −' + fmt(row.defenderLosses));
+          return '<li>' + esc(row.names.join(', ')) + ' · ' + esc(row.verdict) + ' · ' + statPart + g0Note +
+            ' <button type="button" class="btn sm ghost" data-use-suggest="' + idx + '">Use</button></li>';
         }).join('') + '</ol>';
+      box._lastRanked = ranked.slice(0, 5);
       toast('Suggested ' + best.names.join(', '));
       if (box.scrollIntoView) box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+    var suggestBox = $('#lineup-suggest');
+    if (suggestBox) {
+      suggestBox.addEventListener('click', function (e) {
+        var useBtn = e.target.closest('[data-use-suggest]');
+        if (!useBtn || !suggestBox._lastRanked) return;
+        var row = suggestBox._lastRanked[+useBtn.dataset.useSuggest];
+        if (!row) return;
+        var next = row.ids.slice();
+        while (next.length < 5) next.push('');
+        state.rally.lineup = next;
+        persistRally(); renderHeroes(); updateSideSummary('attacker');
+        toast('Applied ' + row.names.join(', '));
+      });
+    }
+    $('#suggest-lineup').addEventListener('click', async function () {
+      if (!state.rally.roster.length) { toast('Import a Scout profile first'); return; }
+      var btn = $('#suggest-lineup');
+      var origLabel = btn ? btn.textContent : 'Suggest best 5-hero lineup';
+      var mode = state.battleMode || 'campo';
+      var input = {
+        attacker: { troops: clone(state.attacker.troops), formation: state.attacker.formation, stats: clone(state.attacker.stats) },
+        defender: { troops: clone(state.defender.troops), formation: state.defender.formation, stats: clone(state.defender.stats), infirmaryCapacity: parseNum(state.defender.infirmaryCapacity), currentWounded: parseNum(state.defender.currentWounded) },
+        params: clone(state.params)
+      };
+      var hOpts = heroSimOpts();
+      hOpts.mode = mode;
+      hOpts.attackerTroops = state.attacker.troops;
+      var useDll = (state.engine || 'lordssim') === 'lordssim' && SC && typeof SC.simulateRemote === 'function' && typeof H.rankLineupsWithBattleSim === 'function';
+      if (useDll) {
+        if (btn) { btn.disabled = true; btn.textContent = '⏳ Ranking with BattleSimDll…'; }
+        try {
+          var dllRes = await H.rankLineupsWithBattleSim(state.rally.roster, input, SC, buildLordsSimOpts(), hOpts);
+          if (!dllRes.ranked.length) { toast('No realistic lineups to rank'); return; }
+          renderSuggestRows(dllRes.ranked, { isDll: true, mode: dllRes.mode, evaluatedCount: dllRes.evaluatedCount });
+          return;
+        } catch (err) {
+          var fallbackRanked = H.suggestLineups(state.rally.roster, input, hOpts);
+          if (!fallbackRanked.length) { toast('No realistic lineups to rank'); return; }
+          renderSuggestRows(fallbackRanked, { isDll: false, mode: mode, fallbackReason: 'BattleSimDll unavailable' });
+          return;
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = origLabel; }
+        }
+      }
+      var ranked = H.suggestLineups(state.rally.roster, input, hOpts);
+      if (!ranked.length) { toast('No realistic lineups to rank'); return; }
+      renderSuggestRows(ranked, { isDll: false, mode: mode });
     });
     $('#lineup-slots').addEventListener('change', function (e) {
       if (e.target.dataset.slotHero != null) {
@@ -917,6 +1203,15 @@
       var badge = editor.parentNode.querySelector('.arm-badge');
       if (badge && hero.armament) badge.textContent = hero.armament.summary;
       updateSideSummary('attacker');
+    });
+    var searchEl = $('#hero-search');
+    if (searchEl) searchEl.addEventListener('input', function () { heroSearch = searchEl.value; renderHeroes(); });
+    var pillsEl = $('#hero-filter-pills');
+    if (pillsEl) pillsEl.addEventListener('click', function (e) {
+      var btn = e.target.closest('[data-hero-filter]');
+      if (!btn) return;
+      heroFilter = btn.dataset.heroFilter || 'all';
+      renderHeroes();
     });
     $('#hero-roster').addEventListener('click', function (e) {
       var chip = e.target.closest('[data-toggle-hero]');
@@ -974,7 +1269,7 @@
   }
   function bindEngineBar() {
     var sel = $('#engine-select');
-    if (sel) sel.addEventListener('change', function () { state.engine = sel.value; syncEngineUi(); save(); });
+    if (sel) sel.addEventListener('change', function () { state.engine = sel.value; syncEngineUi(); renderHeroes(); updateSideSummary('attacker'); save(); });
     var bm = $('#battle-mode');
     if (bm) bm.addEventListener('change', function () { state.battleMode = bm.value; syncEngineUi(); save(); });
     var bs = $('#battle-seed');

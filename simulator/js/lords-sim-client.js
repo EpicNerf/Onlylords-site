@@ -139,7 +139,11 @@
       if (!h) return null;
       if (typeof h === 'number') return { id: h, r: 8, s: 5 };
       if (typeof h === 'string') return { slug: h, r: 8, s: 5 };
-      var out = { r: clamp(Math.round(num(h.r || h.rank || 8)), 1, 8), s: clamp(Math.round(num(h.s || h.grade || 5)), 1, 5) };
+      var gradeRaw = (h.s != null && h.s !== '') ? h.s : h.grade;
+      var gradeNum = (gradeRaw == null || gradeRaw === '') ? 5 : Math.round(num(gradeRaw));
+      // Live BattleSimDll scores grade 0 like Common/White, not Gold. Do not coerce 0 to 5.
+      var gradeSent = (!isFinite(gradeNum) || gradeNum <= 0) ? 1 : clamp(gradeNum, 1, 5);
+      var out = { r: clamp(Math.round(num(h.r || h.rank || 8)), 1, 8), s: gradeSent };
       if (typeof h.id === 'number') out.id = h.id;
       else if (h.id) out.slug = String(h.id);
       if (h.slug) out.slug = String(h.slug);
