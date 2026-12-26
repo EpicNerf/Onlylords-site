@@ -6,6 +6,8 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const SC = require(path.join(ROOT, 'js', 'lords-sim-client.js'));
+const H = require(path.join(ROOT, 'js', 'heroes.js'));
+const fs = require('node:fs');
 
 const DEC24_INPUT = {
   attacker: {
@@ -142,4 +144,66 @@ test('toSimulatorResult converts BattleSimDll response into OnlyLords result sha
   assert.equal(r.defender.losses.inf[4], 30539);
   assert.equal(r.defender.losses.rng[4], 81356);
   assert.equal(r.defender.losses.cav[4], 10118);
+});
+
+test('imported per-hero Armaments are baked into BattleSimDll attacker stats only', () => {
+  const profile = H.parseProfile({
+    version: 1,
+    stats: DEC24_INPUT.attacker.stats,
+    heroes: [
+      { id: 'lore_weaver', name: 'Lore Weaver', grade: 5, level: 60, armament: [{ label: 'Cav ATK', value: 12.5 }] },
+      { id: 'rose_knight', name: 'Rose Knight', grade: 5, level: 60, armament: { totals: { 'Army HP': 4.5, 'Cavalry Max HP': 6 } } },
+      { id: 'tracker', name: 'Tracker', grade: 5, level: 60, armament: [{ label: 'Ranged ATK', value: 20 }] }
+    ]
+  });
+  const selected = H.lineupHeroes(profile.heroes, ['lore_weaver', 'rose_knight']);
+  const attackerStats = H.attackerStatsForBattleSim(profile.stats, selected);
+  const payload = SC.buildPayload({
+    ...DEC24_INPUT,
+    attacker: { ...DEC24_INPUT.attacker, stats: attackerStats }
+  }, {
+    mode: 'campo',
+    seed: 1,
+    attacker: {
+      includeHeroSkills: true,
+      heroes: selected.map((h) => ({ slug: h.id, name: h.name, grade: h.grade }))
+    },
+    defender: { heroes: [], includeHeroSkills: true }
+  });
+  assert.equal(payload.attacker.stats.typed.cav.atk, 723.77 + 12.5);
+  assert.equal(payload.attacker.stats.army.hp, 489.83 + 4.5);
+  assert.equal(payload.attacker.stats.typed.cav.hp, 509.75 + 6);
+  assert.equal(payload.attacker.stats.typed.rng.atk, 790.86);
+  assert.equal(payload.attacker.stats.army.atk, 298.9);
+  assert.deepEqual(payload.attacker.heroes.map((h) => h.slug), ['lore_weaver', 'rose_knight']);
+  assert.equal(payload.attacker.includeHeroSkills, true);
+  assert.deepEqual(payload.defender.heroes, []);
+  assert.equal(payload.defender.stats.typed.cav.atk, DEC24_INPUT.defender.stats.typed.cav.atk);
+});
+
+test('BattleSimDll payload maps saved grade 0 to Common, not Gold', () => {
+  const payload = SC.buildPayload(DEC24_INPUT, {
+    mode: 'campo',
+    seed: 1,
+    attacker: {
+      includeHeroSkills: true,
+      heroes: [
+        { slug: 'lore_weaver', grade: 0 },
+        { slug: 'songstress_of_the_sea', grade: 5 }
+      ]
+    },
+    defender: { heroes: [], includeHeroSkills: true }
+  });
+  assert.equal(payload.attacker.heroes[0].s, 1);
+  assert.equal(payload.attacker.heroes[1].s, 5);
+});
+
+test('public simulator sources do not fetch the private relay profile or embed a room code', () => {
+  const files = ['js/app.js', 'js/heroes.js', 'js/lords-sim-client.js', 'index.html'];
+  for (const file of files) {
+    const text = fs.readFileSync(path.join(ROOT, file), 'utf8');
+    assert.equal(text.includes('/api/profile'), false, file + ' must not call /api/profile');
+    assert.equal(/onlylords-warbot-relay\.fly\.dev/.test(text), false, file + ' must not contact the warbot relay');
+    assert.equal(/room[_-]?code/i.test(text), false, file + ' must not mention a room code');
+  }
 });

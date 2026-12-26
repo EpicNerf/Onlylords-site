@@ -32,7 +32,7 @@
         <h2>Heroes &amp; Armaments</h2>
         <div class="muted small" id="heroes-status">No Scout profile imported yet</div>
       </div>
-      <p class="muted small">Import an OnlyLords Scout v1.6.13 profile, pick up to 5 rally heroes, and add each hero’s Armament on top of Boost Info war stats. Army ATK/DEF/HP help every troop type. Cavalry Armament rows help Cavalry only.</p>
+      <p class="muted small">Import an OnlyLords Scout v1.6.13 profile, pick up to 5 rally heroes, and add each hero’s Armament on top of Boost Info war stats. Army ATK/DEF/HP help every troop type. Cavalry Armament rows help Cavalry only. Paste JSON, upload a .json file, or open a <code>#profile=</code> simulator link. The live BattleSimDll attacker calculation uses the Armament totals from the five selected heroes.</p>
       <div class="grid2">
         <label class="span2">Paste Scout JSON or a simulator link
           <textarea id="profile-paste" rows="3" placeholder='{"version":1,"stats":{...},"heroes":[...]} or #profile=...'></textarea>
@@ -47,8 +47,19 @@
       <div class="row wrap">
         <button type="button" class="btn primary" id="suggest-lineup">Suggest best 5-hero lineup</button>
       </div>
+      <div id="profile-audit" class="profile-audit hidden"></div>
+      <div id="lineup-armament-summary" class="arm-summary-bar hidden"></div>
       <div id="lineup-suggest" class="muted small"></div>
       <div id="lineup-slots" class="lineup-slots"></div>
+      <div id="hero-roster-controls" class="roster-controls hidden">
+        <input type="search" id="hero-search" placeholder="Filter heroes by name or stat (e.g. Cav ATK, Lore)..." autocomplete="off">
+        <div class="row wrap" id="hero-filter-pills">
+          <button type="button" class="filter-pill on" data-hero-filter="all">All</button>
+          <button type="button" class="filter-pill" data-hero-filter="combat">Combat Armaments</button>
+          <button type="button" class="filter-pill" data-hero-filter="non_combat">Non-combat only</button>
+          <button type="button" class="filter-pill" data-hero-filter="missing">Missing Armament</button>
+        </div>
+      </div>
       <div id="hero-roster" class="hero-roster"></div>
     </div>
 

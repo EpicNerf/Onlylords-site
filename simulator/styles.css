@@ -167,3 +167,43 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 .engine-error { padding: 14px; border-radius: 10px; background: rgba(239, 90, 90, 0.12); border: 1px solid rgba(239, 90, 90, 0.4); }
 .engine-error h3 { margin: 0 0 6px; color: #ff9c9c; }
 .extra-col h4 { margin: 0 0 6px; font-size: 0.9rem; }
+
+
+/* Overnight simulator usage clarity: profile audit, active armaments, roster filters, result proof */
+.profile-audit { margin: 10px 0; padding: 10px 12px; border-radius: 10px; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.12); display: flex; flex-direction: column; gap: 6px; font-size: 0.85rem; }
+.audit-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.audit-warn { padding: 7px 10px; border-radius: 8px; background: rgba(240, 160, 60, 0.14); border: 1px solid rgba(240, 160, 60, 0.42); color: #ffd494; font-size: 0.82rem; line-height: 1.38; }
+.audit-note { color: var(--muted); font-size: 0.8rem; line-height: 1.35; }
+.arm-summary-bar { margin: 8px 0 10px; padding: 9px 12px; border-radius: 10px; background: rgba(69, 196, 134, 0.1); border: 1px solid rgba(69, 196, 134, 0.35); font-size: 0.85rem; line-height: 1.4; }
+.arm-summary-bar.warn { background: rgba(240, 160, 60, 0.12); border-color: rgba(240, 160, 60, 0.42); }
+.arm-summary-bar b { color: #e9f5ee; }
+.slot-flags { display: flex; flex-wrap: wrap; gap: 5px; margin: 4px 0; }
+.slot-flag { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 0.72rem; font-weight: 600; }
+.slot-flag.ok { background: rgba(69, 196, 134, 0.18); color: #7ae5b0; border: 1px solid rgba(69, 196, 134, 0.4); }
+.slot-flag.warn { background: rgba(240, 160, 60, 0.18); color: #ffd494; border: 1px solid rgba(240, 160, 60, 0.45); }
+.slot-flag.muted { background: rgba(255, 255, 255, 0.08); color: var(--muted); border: 1px solid rgba(255, 255, 255, 0.14); }
+.roster-controls { display: flex; flex-direction: column; gap: 8px; margin: 10px 0 8px; }
+.roster-controls input[type="search"] { width: 100%; padding: 7px 10px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(0, 0, 0, 0.25); color: var(--text, #eef2ff); font-size: 0.85rem; }
+.filter-pill { padding: 4px 10px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(255, 255, 255, 0.05); color: var(--text, #eef2ff); font-size: 0.78rem; cursor: pointer; }
+.filter-pill.on { background: rgba(227, 179, 90, 0.22); border-color: rgba(227, 179, 90, 0.65); color: #ffe0a3; font-weight: 700; }
+.hero-chip.missing { border-style: dashed; border-color: rgba(240, 160, 60, 0.45); }
+.hero-chip.noncombat { opacity: 0.82; }
+.chip-tag { margin-left: 5px; font-size: 0.72rem; opacity: 0.85; }
+.chip-tag.combat { color: #7ae5b0; }
+.chip-tag.missing { color: #ffd494; }
+.chip-tag.noncombat { color: var(--muted); }
+.result-arm-box { margin: 12px 0; padding: 12px 14px; border-radius: 10px; background: rgba(90, 168, 239, 0.08); border: 1px solid rgba(90, 168, 239, 0.32); }
+.result-arm-box.none { background: rgba(255, 255, 255, 0.04); border-color: rgba(255, 255, 255, 0.14); }
+.result-arm-box h3 { margin: 0 0 6px; font-size: 0.96rem; }
+.result-hero-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
+.result-hero-pill { padding: 4px 8px; border-radius: 8px; background: rgba(0, 0, 0, 0.25); border: 1px solid rgba(255, 255, 255, 0.12); font-size: 0.78rem; }
+.result-hero-pill.ok { border-color: rgba(69, 196, 134, 0.45); }
+.result-hero-pill.warn { border-color: rgba(240, 160, 60, 0.5); }
+.stat-delta-row { font-size: 0.82rem; color: var(--muted); margin: 6px 0; line-height: 1.45; }
+.stat-delta-row b { color: var(--text, #eef2ff); }
+.arm-compare-box { margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: rgba(69, 196, 134, 0.1); border: 1px solid rgba(69, 196, 134, 0.38); font-size: 0.84rem; line-height: 1.45; }
+.arm-compare-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 6px; }
+@media (max-width: 680px) { .arm-compare-grid { grid-template-columns: 1fr; } }
+.arm-compare-cell { padding: 6px 8px; border-radius: 6px; background: rgba(0, 0, 0, 0.22); }
+.arm-compare-cell .l { font-size: 0.72rem; color: var(--muted); }
+.arm-compare-cell .n { font-size: 0.95rem; font-weight: 700; margin-top: 2px; }

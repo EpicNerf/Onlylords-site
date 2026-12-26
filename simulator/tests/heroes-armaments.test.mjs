@@ -409,3 +409,275 @@ test('suggestLineups on a P2P/meta Cav roster ranks real leads above Don Guapo a
   assert.ok(meta.defender.losses.total > guapoTracker.defender.losses.total);
   assert.ok(meta.effectiveAttacker.cav.atk > guapoTracker.effectiveAttacker.cav.atk);
 });
+
+test('Scout array Armament rows with label/value survive import and keep per-hero totals', () => {
+  const profile = H.parseProfile({
+    version: 1,
+    stats: blankStats(),
+    heroes: [
+      { name: 'Lore Weaver', grade: 'gold', level: 60, armament: [{ label: 'Cav ATK', value: 12.5 }, { label: 'Cav Max HP', value: 5.8 }] },
+      { id: 'don_guapo', name: 'Don Guapo', grade: 5, level: 60, armament: { name: 'Inf piece', lines: [{ label: 'Infantry ATK', value: 7.25 }] } },
+      { id: 'child_of_light', name: 'Child of Light', grade: 5, level: 60, armaments: { totals: { 'Army ATK': 3, 'Cavalry DEF': 4 } } }
+    ]
+  });
+  const lore = profile.heroes.find((h) => h.id === 'lore_weaver');
+  const guapo = profile.heroes.find((h) => h.id === 'don_guapo');
+  const child = profile.heroes.find((h) => h.id === 'child_of_light');
+  assert.equal(lore.grade, 5);
+  assert.equal(lore.armament.totals['Cav ATK'], 12.5);
+  assert.equal(lore.armament.totals['Cav Max HP'], 5.8);
+  assert.equal(H.heroArmamentBonuses(lore).typed.cav.atk, 12.5);
+  assert.equal(H.heroArmamentBonuses(lore).typed.cav.hp, 5.8);
+  assert.equal(H.heroArmamentBonuses(guapo).typed.inf.atk, 7.25);
+  assert.equal(H.heroArmamentBonuses(child).army.atk, 3);
+  assert.equal(H.heroArmamentBonuses(child).typed.cav.def, 4);
+  assert.equal(H.heroSkillBonuses(lore).army.atk, 20);
+});
+
+test('BattleSimDll attacker stats use selected imported Armaments and skip hero skill percentages', () => {
+  const profile = H.parseProfile(JSON.stringify({
+    version: 1,
+    stats: {
+      typed: {
+        inf: { atk: 100, def: 100, hp: 100 },
+        rng: { atk: 100, def: 100, hp: 100 },
+        cav: { atk: 200, def: 150, hp: 150 },
+        siege: { atk: 0, def: 0, hp: 0 }
+      },
+      army: { atk: 50, def: 40, hp: 60 }
+    },
+    heroes: [
+      { id: 'lore_weaver', name: 'Lore Weaver', grade: 5, level: 60, armament: BLOODRUSH },
+      { id: 'don_guapo', name: 'Don Guapo', grade: 5, level: 60, armament: [{ label: 'Cavalry ATK', value: 8 }] },
+      { id: 'tracker', name: 'Tracker', grade: 5, level: 60, armament: [{ label: 'Ranged ATK', value: 11 }] }
+    ]
+  }));
+  const selected = H.lineupHeroes(profile.heroes, ['lore_weaver', 'don_guapo']);
+  const dllStats = H.attackerStatsForBattleSim(profile.stats, selected);
+  const jsStats = H.applyLineupToStats(profile.stats, selected, { includeHeroSkills: true }).stats;
+  assert.equal(Math.round(dllStats.typed.cav.atk * 100) / 100, 220.92);
+  assert.equal(Math.round(dllStats.typed.cav.hp * 100) / 100, 155.8);
+  assert.equal(dllStats.typed.rng.atk, 100);
+  assert.equal(dllStats.army.atk, 50);
+  assert.equal(dllStats.army.hp, 60);
+  assert.equal(jsStats.army.atk, 70);
+  assert.equal(Math.round(jsStats.typed.cav.atk * 100) / 100, 250.92);
+
+  const hashProfile = H.parseProfileHash(H.profileToHash({
+    version: 1,
+    stats: profile.stats,
+    heroes: [
+      { id: 'lore_weaver', grade: 5, armament: [{ label: 'Cav ATK', value: 12.5 }] },
+      { id: 'don_guapo', grade: 5, armament: BLOODRUSH }
+    ]
+  }));
+  const fromHash = H.attackerStatsForBattleSim(hashProfile.stats, H.lineupHeroes(hashProfile.heroes, ['lore_weaver']));
+  assert.equal(Math.round(fromHash.typed.cav.atk * 100) / 100, 212.5);
+  assert.equal(fromHash.typed.cav.hp, 150);
+
+  const wrapped = H.parseProfile({
+    ok: true,
+    profile: {
+      version: 1,
+      stats: profile.stats,
+      heroes: [{ id: 'lore_weaver', grade: 5, armament: [{ label: 'Cavalry ATK', value: 9.5 }] }]
+    }
+  });
+  assert.equal(wrapped.heroes[0].armament.totals['Cavalry ATK'], 9.5);
+});
+
+
+test('hasBoostStats returns false for all-zero Scout stats and true when any war stat is set', () => {
+  const zeroStats = H.parseBoostInfoStats({
+    infAtk: 0, rngAtk: 0, cavAtk: 0, armyAtk: 0,
+    armyHp: 0, infHp: 0, rngHp: 0, cavHp: 0,
+    infDef: 0, rngDef: 0, cavDef: 0, armyDef: 0
+  });
+  assert.equal(H.hasBoostStats(zeroStats), false);
+  const nonZero = H.parseBoostInfoStats({ cavAtk: 723.77 });
+  assert.equal(H.hasBoostStats(nonZero), true);
+  assert.equal(H.hasBoostStats(null), false);
+});
+
+test('heroArmamentStatus distinguishes combat, non-combat/Darknest-only, and missing armaments', () => {
+  const combat = H.normalizeHero({
+    id: 'barbarian', name: 'Barbarian', grade: 5, level: 0,
+    armament: { name: '[Cavalry] Bloodrush Halberd', lines: [{ stat: 'Cavalry ATK', pct: 9.32 }, { stat: 'Cavalry ATK', pct: 9.62 }, { stat: 'Cavalry Max HP', pct: 8.52 }] }
+  });
+  const stCombat = H.heroArmamentStatus(combat);
+  assert.equal(stCombat.state, 'combat');
+  assert.equal(stCombat.combatTotal, 27.46);
+  assert.ok(stCombat.summary.includes('Cav ATK +18.94%'));
+  assert.ok(stCombat.summary.includes('Cav HP +8.52%'));
+
+  const darknestOnly = H.normalizeHero({
+    id: 'oath_keeper', name: 'Oath Keeper', grade: 5, level: 0,
+    armament: { name: '[Infantry] Mightguard Shield', lines: [{ stat: 'Army ATK (Darknest)', pct: 0.82 }, { stat: 'Training Speed', pct: 2.5 }] }
+  });
+  const stDn = H.heroArmamentStatus(darknestOnly);
+  assert.equal(stDn.state, 'non_combat');
+  assert.equal(stDn.combatTotal, 0);
+  assert.equal(stDn.ignoredCount, 2);
+
+  const missing = H.normalizeHero({ id: 'berserker', name: 'Berserker', grade: 5, level: 60 });
+  const stMiss = H.heroArmamentStatus(missing);
+  assert.equal(stMiss.state, 'missing');
+  assert.equal(stMiss.combatTotal, 0);
+});
+
+test('inspectProfile and selectDefaultLineup audit missing/zero fields and prefer combat armaments', () => {
+  const profile = H.parseProfile({
+    version: 1,
+    stats: { infAtk: 0, rngAtk: 0, cavAtk: 0, armyAtk: 0, armyHp: 0, infHp: 0, rngHp: 0, cavHp: 0, infDef: 0, rngDef: 0, cavDef: 0, armyDef: 0 },
+    heroes: [
+      { id: 'berserker', name: 'Berserker', grade: 5, level: 60 },
+      { id: 'black_crow', name: 'Black Crow', grade: 0, level: 0 },
+      { id: 'boommeister', name: 'Boommeister', grade: 3, level: 0, armament: { name: 'Bow', lines: [{ stat: 'Training Speed', pct: 2.89 }] } },
+      { id: 'barbarian', name: 'Barbarian', grade: 5, level: 0, armament: { name: 'Halberd', lines: [{ stat: 'Cavalry ATK', pct: 18.94 }] } },
+      { id: 'lore_weaver', name: 'Lore Weaver', grade: 5, level: 60, armament: { name: 'Halberd', lines: [{ stat: 'Cavalry ATK', pct: 15.54 }, { stat: 'Cavalry Max HP', pct: 7.56 }] } },
+      { id: 'watcher', name: 'Watcher', grade: 5, level: 0, armament: { name: 'Shield', lines: [{ stat: 'Cavalry ATK', pct: 18.52 }, { stat: 'Army ATK', pct: 6.52 }] } }
+    ]
+  });
+  const audit = H.inspectProfile(profile);
+  assert.equal(audit.heroCount, 6);
+  assert.equal(audit.withArmamentCount, 4);
+  assert.equal(audit.withCombatArmamentCount, 3);
+  assert.deepEqual(audit.missingArmamentHeroes, ['Berserker', 'Black Crow']);
+  assert.deepEqual(audit.nonCombatOnlyHeroes, ['Boommeister']);
+  assert.deepEqual(audit.gradeZeroHeroes, ['Black Crow']);
+  assert.equal(audit.hasBoostStats, false);
+
+  const lineup = H.selectDefaultLineup(profile.heroes, []);
+  // Top 3 must be Watcher (+25.04), Lore Weaver (+23.10), Barbarian (+18.94), then Boommeister (non-combat), then Berserker
+  assert.deepEqual(lineup.slice(0, 3), ['watcher', 'lore_weaver', 'barbarian']);
+  assert.equal(lineup[3], 'boommeister');
+  assert.equal(lineup[4], 'berserker');
+});
+
+
+test('level 0 does not disable deployed hero skills and saved levels (including Soul Forger lv 6) are preserved', () => {
+  const barb0 = H.normalizeHero({ id: 'barbarian', name: 'Barbarian', type: 'cav', grade: 5, level: 0 });
+  const barb60 = H.normalizeHero({ id: 'barbarian', name: 'Barbarian', type: 'cav', grade: 5, level: 60 });
+  assert.equal(barb0.level, 0, 'saved level 0 must not be rewritten');
+  assert.equal(barb60.level, 60);
+  assert.equal(H.heroSkillsActive(barb0), true);
+  assert.deepEqual(H.heroSkillBonuses(barb0), H.heroSkillBonuses(barb60));
+  assert.equal(H.heroSkillBonuses(barb0).typed.cav.atk, 30);
+  assert.equal(H.heroSkillBonuses(barb0).typed.cav.hp, 50);
+  assert.equal(H.heroSkillBonuses(barb0).army.def, 25);
+
+  const sf6 = H.normalizeHero({ id: 'soul_forger', name: 'Soul Forger', type: 'inf', grade: 5, level: 6 });
+  const sf0 = H.normalizeHero({ id: 'soul_forger', name: 'Soul Forger', type: 'inf', grade: 5, level: 0 });
+  const sf60 = H.normalizeHero({ id: 'soul_forger', name: 'Soul Forger', type: 'inf', grade: 5, level: 60 });
+  assert.equal(sf6.level, 6, 'Soul Forger level 6 must be preserved');
+  assert.deepEqual(H.heroSkillBonuses(sf6), H.heroSkillBonuses(sf60));
+  assert.deepEqual(H.heroSkillBonuses(sf6), H.heroSkillBonuses(sf0));
+});
+
+test('Don Guapo is excluded from wonder-fight suggestions even on a small roster, while still manually selectable', () => {
+  const smallRoster = [
+    H.normalizeHero({ id: 'don_guapo', name: 'Don Guapo', type: 'cav', grade: 5, level: 60, armament: H.twoTenCavAtkArmament() }),
+    H.normalizeHero({ id: 'lore_weaver', name: 'Lore Weaver', type: 'cav', grade: 5, level: 0 }),
+    H.normalizeHero({ id: 'barbarian', name: 'Barbarian', type: 'cav', grade: 5, level: 0 }),
+    H.normalizeHero({ id: 'steambot', name: 'Steambot', type: 'cav', grade: 5, level: 0 }),
+    H.normalizeHero({ id: 'child_of_light', name: 'Child of Light', type: 'cav', grade: 5, level: 0 }),
+    H.normalizeHero({ id: 'watcher', name: 'Watcher', type: 'inf', grade: 5, level: 0 })
+  ];
+  const input = survivingBattleInput();
+  const wonderRanked = H.suggestLineups(smallRoster, input, { includeHeroSkills: true, mode: 'wonder' });
+  assert.ok(wonderRanked.length > 0);
+  for (const row of wonderRanked) {
+    assert.ok(!row.ids.includes('don_guapo'), 'Don Guapo must never appear in wonder suggestions');
+  }
+  // Manual selection of Don Guapo still works
+  const manual = H.lineupHeroes(smallRoster, ['don_guapo', 'lore_weaver', 'barbarian', 'steambot', 'child_of_light']);
+  assert.equal(manual[0].id, 'don_guapo');
+  const sim = H.simulateWithLineup(input, manual, { includeHeroSkills: true });
+  assert.ok(sim.defender.losses.total > 0);
+});
+
+test('realistic filter excludes single-typed-skill, zero-skill, siege-only, and off-type heroes (e.g. Tracker in Cav blast)', () => {
+  const cavInput = survivingBattleInput(); // pure Cav attacker
+  const tracker = H.normalizeHero({ id: 'tracker', name: 'Tracker', type: 'rng', grade: 5, level: 60 });
+  const trickster = H.normalizeHero({ id: 'trickster', name: 'Trickster', type: 'rng', grade: 5, level: 60 });
+  const incinerator = H.normalizeHero({ id: 'incinerator', name: 'Incinerator', type: 'siege', grade: 5, level: 60 });
+  const guapo = H.normalizeHero({ id: 'don_guapo', name: 'Don Guapo', type: 'cav', grade: 5, level: 60 });
+  const barb = H.normalizeHero({ id: 'barbarian', name: 'Barbarian', type: 'cav', grade: 5, level: 0 });
+
+  assert.equal(H.isRealisticRallyHero(guapo, { mode: 'wonder', attackerTroops: cavInput.attacker.troops }), false);
+  assert.equal(H.isRealisticRallyHero(guapo, { mode: 'campo', attackerTroops: cavInput.attacker.troops }), false);
+  assert.equal(H.isRealisticRallyHero(tracker, { mode: 'campo', attackerTroops: cavInput.attacker.troops }), false);
+  assert.equal(H.isRealisticRallyHero(trickster, { mode: 'campo', attackerTroops: cavInput.attacker.troops }), false);
+  assert.equal(H.isRealisticRallyHero(incinerator, { mode: 'campo', attackerTroops: cavInput.attacker.troops }), false);
+  assert.equal(H.isRealisticRallyHero(barb, { mode: 'wonder', attackerTroops: cavInput.attacker.troops }), true);
+
+  const cavBlastTroops = E.emptyTroops();
+  cavBlastTroops.cav[5] = 1425000;
+  cavBlastTroops.cav[4] = 949990;
+  cavBlastTroops.inf[1] = 5;
+  cavBlastTroops.rng[1] = 5;
+  assert.equal(H.isRealisticRallyHero(tracker, { mode: 'campo', attackerTroops: cavBlastTroops }), false, 'T1 ranged buffers must not make Tracker realistic on Cav blast');
+});
+
+test('saved grade 0 stays unknown and ranks as Common, matching live BattleSimDll', () => {
+  const unknown = H.normalizeHero({ id: 'songstress_of_the_sea', name: 'Songstress of the Sea', grade: 0, level: 0 });
+  const common = H.normalizeHero({ id: 'songstress_of_the_sea', name: 'Songstress of the Sea', grade: 1, level: 60 });
+  const gold = H.normalizeHero({ id: 'songstress_of_the_sea', name: 'Songstress of the Sea', grade: 5, level: 60 });
+  assert.equal(unknown.grade, 0);
+  assert.equal(unknown.gradeUnknown, true);
+  assert.equal(unknown.level, 0);
+  assert.equal(H.heroSkillsActive(unknown), true);
+  assert.deepEqual(H.heroSkillBonuses(unknown), H.heroSkillBonuses(common));
+  assert.equal(H.heroSkillBonuses(unknown).army.atk, 1);
+  assert.equal(H.heroSkillBonuses(gold).army.atk, 20);
+  assert.equal(H.battleSimGrade(unknown), 1);
+  assert.equal(H.battleSimGrade(gold), 5);
+});
+
+test('rankLineupsWithBattleSim evaluates realistic candidates through BattleSimDll and sorts by DLL outcome', async () => {
+  const roster = [
+    H.normalizeHero({ id: 'don_guapo', name: 'Don Guapo', type: 'cav', grade: 5, level: 60, armament: H.twoTenCavAtkArmament() }),
+    H.normalizeHero({ id: 'barbarian', name: 'Barbarian', type: 'cav', grade: 5, level: 0 }),
+    H.normalizeHero({ id: 'lore_weaver', name: 'Lore Weaver', type: 'cav', grade: 5, level: 60 }),
+    H.normalizeHero({ id: 'steambot', name: 'Steambot', type: 'cav', grade: 5, level: 0 }),
+    H.normalizeHero({ id: 'child_of_light', name: 'Child of Light', type: 'cav', grade: 5, level: 0 }),
+    H.normalizeHero({ id: 'watcher', name: 'Watcher', type: 'inf', grade: 5, level: 0 }),
+    H.normalizeHero({ id: 'storm_fox', name: 'Storm Fox', type: 'cav', grade: 5, level: 0 })
+  ];
+  const calls = [];
+  const mockSimClient = {
+    async simulateRemote(simInput, simOpts) {
+      calls.push({ mode: simOpts.mode, heroes: simOpts.attacker.heroes.map((h) => h.slug) });
+      const hasWatcher = simOpts.attacker.heroes.some((h) => h.slug === 'watcher');
+      return {
+        result: {
+          engine: 'BattleSimDll',
+          isLordsSim: true,
+          mode: simOpts.mode,
+          seed: 1,
+          winner: 'attacker',
+          verdict: 'BURN',
+          attacker: { losses: { total: hasWatcher ? 15000 : 18000 } },
+          defender: { losses: { total: 2000000 } }
+        }
+      };
+    }
+  };
+  const out = await H.rankLineupsWithBattleSim(
+    roster,
+    survivingBattleInput(),
+    mockSimClient,
+    { mode: 'wonder', seed: 1, attacker: { leader: true }, defender: { leader: true } },
+    { includeHeroSkills: true, maxDllCandidates: 6 }
+  );
+  assert.equal(out.engine, 'BattleSimDll');
+  assert.equal(out.mode, 'wonder');
+  assert.equal(out.evaluatedCount, 6);
+  assert.equal(calls.length, 6);
+  for (const c of calls) {
+    assert.equal(c.mode, 'wonder');
+    assert.ok(!c.heroes.includes('don_guapo'), 'BattleSimDll must never be asked to rank Don Guapo in wonder mode');
+  }
+  assert.ok(out.ranked[0].ids.includes('watcher'), 'DLL ranking must pick the combo with lower DLL attacker losses');
+  assert.equal(out.ranked[0].attackerLosses, 15000);
+});
