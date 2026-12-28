@@ -18,7 +18,7 @@ const a055 = () => ({ troops: P.buildArmy(3950000, { rng: 1, cav: 1 }, mix), buf
 
 test('model v1.1 engine file is unchanged (recorded SHA-256)', () => {
   const h = crypto.createHash('sha256').update(fs.readFileSync(new URL('../js/battle-engine.js', import.meta.url))).digest('hex');
-  assert.equal(h, 'aae5753985ad37fd993f51cab3ae90377abb8d1528d4ded696ba57775996f437');
+  assert.equal(h, '0f48b9dc6659e8cf3518653aa68d331823eaefdd87e4aa719755a4936eef3a93');
 });
 
 test('squad model is labeled experimental and not calibrated', () => {

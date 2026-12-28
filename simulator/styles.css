@@ -162,7 +162,8 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 /* BattleSimDll engine bar */
 .engine-bar h3 { margin: 0; font-size: 1rem; }
 .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-@media (max-width: 680px) { .grid3 { grid-template-columns: 1fr; } }
+.grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 680px) { .grid3 { grid-template-columns: 1fr; } .grid4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .badge.engine { background: rgba(90, 168, 239, 0.18); color: #9fd0ff; border: 1px solid rgba(90, 168, 239, 0.45); }
 .engine-error { padding: 14px; border-radius: 10px; background: rgba(239, 90, 90, 0.12); border: 1px solid rgba(239, 90, 90, 0.4); }
 .engine-error h3 { margin: 0 0 6px; color: #ff9c9c; }
@@ -207,3 +208,18 @@ dialog::backdrop{background:rgba(0,0,0,.6)}
 .arm-compare-cell { padding: 6px 8px; border-radius: 6px; background: rgba(0, 0, 0, 0.22); }
 .arm-compare-cell .l { font-size: 0.72rem; color: var(--muted); }
 .arm-compare-cell .n { font-size: 0.95rem; font-weight: 700; margin-top: 2px; }
+
+/* Mobile: show troops/stats above Heroes & Armaments */
+@media (max-width: 899px) {
+  #tab-sim.active { display: flex; flex-direction: column; }
+  #tab-sim.active > * { order: 3; }
+  #tab-sim.active > .sides { order: 1; }
+  #tab-sim.active > #heroes-panel { order: 2; }
+}
+.fam-field { margin-top: 6px; }
+.fam-picker { display: flex; gap: 6px; align-items: center; margin-top: 4px; }
+.fam-picker select { flex: 1; min-width: 0; }
+.fam-picker .fam-level { flex: 0 0 74px; }
+.fam-picker .btn.small { flex: 0 0 auto; padding: 6px 10px; min-height: 38px; }
+.fam-warn { color: #ffad66; margin-top: 4px; line-height: 1.35; }
+.fam-warn:empty { display: none; }

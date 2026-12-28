@@ -5,14 +5,14 @@
  * IGG does not publish the Lords Mobile battle formula. Everything here is an honest,
  * documented approximation built on verified public data:
  *   - Troop base ATK/DEF/HP/Speed per tier: Lords Mobile Wiki "Troop" page (Troop Attributes table).
- *   - Counter triangle: Lords Mobile Wiki "Troop" + "Army Lineup" pages, and Eric's own correction
+ *   - Counter triangle: Lords Mobile Wiki "Troop" + "Army Lineup" pages, and Epic Nerf's own correction
  *     (chat 05, 2025-06-21: "Infantry are super weak to cavalry").
  *       Infantry beats Ranged, Ranged beats Cavalry, Cavalry beats Infantry.
  *       Every soldier type also beats Siege.
  *   - Lineup (formation) row order: Lords Mobile Wiki "Army Lineup" page.
  *   - Army ATK stacks additively onto typed ATK (chat 12: 1370% + 409% = 1779%).
  *   - Battles last 40 s, 3 s attack cooldown, 1 s first attack -> 14 attack waves.
- *   - Attacker wounded/dead: two real rally reports from Eric's account
+ *   - Attacker wounded/dead: two real rally reports from Epic Nerf's account
  *     (225,600 wounded / 150,400 dead = 60/40, and 808,792 / 548,169 ≈ 59.6/40.4).
  *     Default is 60% wounded / 40% dead. An estimate, not IGG's hidden formula.
  * Every other number is a tunable parameter in DEFAULT_PARAMS.
@@ -60,7 +60,7 @@
     damageScale: 1.0,         // global calibration knob for kill speed
     moraleBreakPct: 100,      // attacker retreats once it has lost this % of troops (100 = fights to the end)
     walkbackWarnPct: 60,      // flag walkback risk if attacker losses exceed this %
-    attackerWoundedPct: 60,   // % of attacker losses that come home wounded; the rest are dead. 60/40 estimate from Eric's rally reports.
+    attackerWoundedPct: 60,   // % of attacker losses that come home wounded; the rest are dead. 60/40 estimate from Epic Nerf's rally reports.
     woundedPriority: 'proportional' // how infirmary beds are shared across tiers: 'proportional' | 'highTierFirst'
   };
 
