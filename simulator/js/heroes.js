@@ -52,7 +52,7 @@
     'tracker', 'trickster', 'twilight_priestess', 'vengeful_centaur', 'watcher', 'witch_doll'
   ];
 
-  var ID_ALIASES = { the_big_guy: 'big_guy' };
+  var ID_ALIASES = { the_big_guy: 'big_guy', stellina: 'stellina_unicorno' };
 
   // Deployed combat Battle Skills only. Tactics, admin, trap, wall, counter, and
   // passive Blessing skills are omitted so they are not double-counted from Boost Info.
@@ -98,6 +98,8 @@
     mastercook: { id: 'mastercook', name: 'Mastercook', type: 'rng', skills: [skill('Ranged Max HP', 'typedHp'), skill('Army DEF', 'armyDef'), skill('Ranged ATK', 'typedAtk')] },
     prince_of_thieves: { id: 'prince_of_thieves', name: 'Prince of Thieves', type: 'inf', skills: [skill('Army DEF', 'armyDef'), skill('Army ATK', 'armyAtk')] },
     shape_shifter: { id: 'shape_shifter', name: 'Shape Shifter', type: 'cav', skills: [skill('Army Max HP', 'armyHp11k'), skill('Infantry ATK', 'typedAtk11k'), skill('Cavalry ATK', 'typedAtk11k')] },
+    pegasus: { id: 'pegasus', name: 'Pegasus', type: 'inf', skills: [skill('Army Max HP', 'armyHp'), skill('Infantry DEF', 'typedDef'), skill('Infantry ATK', 'typedAtk')] },
+    stellina_unicorno: { id: 'stellina_unicorno', name: 'Stellina Unicorno™', type: 'cav', skills: [skill('Cavalry Max HP', 'typedHp'), skill('Army DEF', 'armyDef'), skill('Cavalry ATK', 'typedAtk')] },
     snail_princess: { id: 'snail_princess', name: 'Snail Princess', type: 'rng', skills: [skill('Ranged ATK', 'typedAtk')] },
     steambot: { id: 'steambot', name: 'Steambot', type: 'cav', skills: [skill('Cavalry Max HP', 'typedHp'), skill('Cavalry DEF', 'typedDef'), skill('Cavalry ATK', 'typedAtk')] },
     twilight_priestess: { id: 'twilight_priestess', name: 'Twilight Priestess', type: 'inf', skills: [skill('Infantry Max HP', 'typedHp'), skill('Infantry DEF', 'typedDef'), skill('Infantry ATK', 'typedAtk')] },
@@ -619,11 +621,15 @@
   function simulateWithLineup(input, heroes, opts) {
     var E = engine();
     if (!E) throw new Error('battle-engine.js is required');
-    var copy = clone(input || {});
-    copy.attacker = copy.attacker || {};
-    var applied = applyLineupToStats(copy.attacker.stats, heroes, opts);
-    copy.attacker.stats = applied.stats;
-    var result = E.simulate(copy);
+    var src = input || {};
+    var attIn = src.attacker || {};
+    var applied = applyLineupToStats(attIn.stats, heroes, opts);
+    var simIn = {
+      attacker: { troops: attIn.troops, formation: attIn.formation, stats: applied.stats },
+      defender: src.defender,
+      params: src.params
+    };
+    var result = E.simulate(simIn);
     result.lineupBonuses = applied.bonuses;
     result.effectiveAttacker = effectiveFromStats(applied.stats);
     return result;
@@ -749,9 +755,20 @@
     return out;
   }
 
-  function lineupResultScore(result) {
+  function lineupResultScore(result, shares) {
     var win = result.winner === 'attacker' ? 1 : 0;
-    return win * 1e12 + result.defender.losses.total * 1e3 - result.attacker.losses.total + ((result.effectiveAttacker && result.effectiveAttacker.cav ? result.effectiveAttacker.cav.atk : 0) * 1e-4);
+    var tieAtk = 0;
+    if (result.effectiveAttacker) {
+      if (shares && (shares.inf || shares.rng || shares.cav || shares.siege)) {
+        tieAtk = (shares.inf || 0) * (result.effectiveAttacker.inf ? result.effectiveAttacker.inf.atk : 0) +
+          (shares.rng || 0) * (result.effectiveAttacker.rng ? result.effectiveAttacker.rng.atk : 0) +
+          (shares.cav || 0) * (result.effectiveAttacker.cav ? result.effectiveAttacker.cav.atk : 0) +
+          (shares.siege || 0) * (result.effectiveAttacker.siege ? result.effectiveAttacker.siege.atk : 0);
+      } else if (result.effectiveAttacker.cav) {
+        tieAtk = result.effectiveAttacker.cav.atk;
+      }
+    }
+    return win * 1e12 + result.defender.losses.total * 1e3 - result.attacker.losses.total + (tieAtk * 1e-4);
   }
 
   /**
@@ -781,17 +798,87 @@
     if (ids.length > exhaustiveLimit) {
       pool = heroes.slice().sort(function (a, b) { return heroContributionScore(b, filterOpts) - heroContributionScore(a, filterOpts); }).slice(0, exhaustiveLimit).map(function (h) { return h.id; });
     }
+    var E = engine();
+    if (!E) throw new Error('battle-engine.js is required');
+    var includeSkills = opts.includeHeroSkills !== false && !opts.boostInfoIncludesHeroSkills;
+    var bonusById = {};
+    pool.forEach(function (id) {
+      var b = emptyBonuses();
+      var hero = byId[id];
+      if (includeSkills) addBonuses(b, heroSkillBonuses(hero));
+      addBonuses(b, heroArmamentBonuses(hero));
+      bonusById[id] = b;
+    });
+    var src = input || {};
+    var attIn = src.attacker || {};
+    var baseStats = normalizeStats(attIn.stats);
+    var hasTroop = activeTroopTypes(attIn.troops).counts;
+    var simCache = Object.create(null);
     var combos = combinations(pool, Math.min(k, pool.length));
+    var bA = baseStats.army, bI = baseStats.typed.inf, bR = baseStats.typed.rng, bC = baseStats.typed.cav, bS = baseStats.typed.siege;
     var ranked = combos.map(function (combo) {
-      var selected = combo.map(function (id) { return byId[id]; });
-      var result = simulateWithLineup(input, selected, opts);
+      var selected = new Array(combo.length);
+      var aa = 0, ad = 0, ah = 0;
+      var ia = 0, id_ = 0, ih = 0;
+      var ra = 0, rd = 0, rh = 0;
+      var ca = 0, cd = 0, ch = 0;
+      var sa = 0, sd = 0, sh = 0;
+      for (var i = 0; i < combo.length; i++) {
+        var cid = combo[i];
+        selected[i] = byId[cid];
+        var hb = bonusById[cid];
+        aa += hb.army.atk; ad += hb.army.def; ah += hb.army.hp;
+        ia += hb.typed.inf.atk; id_ += hb.typed.inf.def; ih += hb.typed.inf.hp;
+        ra += hb.typed.rng.atk; rd += hb.typed.rng.def; rh += hb.typed.rng.hp;
+        ca += hb.typed.cav.atk; cd += hb.typed.cav.def; ch += hb.typed.cav.hp;
+        sa += hb.typed.siege.atk; sd += hb.typed.siege.def; sh += hb.typed.siege.hp;
+      }
+      var bonuses = {
+        army: { atk: aa, def: ad, hp: ah },
+        typed: {
+          inf: { atk: ia, def: id_, hp: ih },
+          rng: { atk: ra, def: rd, hp: rh },
+          cav: { atk: ca, def: cd, hp: ch },
+          siege: { atk: sa, def: sd, hp: sh }
+        },
+        ignored: []
+      };
+      var tAa = bA.atk + aa, tAd = bA.def + ad, tAh = bA.hp + ah;
+      var effInf = { atk: tAa + bI.atk + ia, def: tAd + bI.def + id_, hp: tAh + bI.hp + ih };
+      var effRng = { atk: tAa + bR.atk + ra, def: tAd + bR.def + rd, hp: tAh + bR.hp + rh };
+      var effCav = { atk: tAa + bC.atk + ca, def: tAd + bC.def + cd, hp: tAh + bC.hp + ch };
+      var effSiege = { atk: tAa + bS.atk + sa, def: tAd + bS.def + sd, hp: tAh + bS.hp + sh };
+      var eff = { inf: effInf, rng: effRng, cav: effCav, siege: effSiege };
+      var key = (hasTroop.inf ? effInf.atk + ',' + effInf.def + ',' + effInf.hp : '') + '|' +
+        (hasTroop.rng ? effRng.atk + ',' + effRng.def + ',' + effRng.hp : '') + '|' +
+        (hasTroop.cav ? effCav.atk + ',' + effCav.def + ',' + effCav.hp : '') + '|' +
+        (hasTroop.siege ? effSiege.atk + ',' + effSiege.def + ',' + effSiege.hp : '');
+      var baseRes = simCache[key];
+      if (!baseRes) {
+        var appliedStats = {
+          army: { atk: tAa, def: tAd, hp: tAh },
+          typed: {
+            inf: { atk: bI.atk + ia, def: bI.def + id_, hp: bI.hp + ih },
+            rng: { atk: bR.atk + ra, def: bR.def + rd, hp: bR.hp + rh },
+            cav: { atk: bC.atk + ca, def: bC.def + cd, hp: bC.hp + ch },
+            siege: { atk: bS.atk + sa, def: bS.def + sd, hp: bS.hp + sh }
+          }
+        };
+        baseRes = E.simulate({
+          attacker: { troops: attIn.troops, formation: attIn.formation, stats: appliedStats },
+          defender: src.defender,
+          params: src.params
+        });
+        simCache[key] = baseRes;
+      }
+      var result = Object.assign({}, baseRes, { lineupBonuses: bonuses, effectiveAttacker: eff });
       return {
         ids: combo,
         heroes: selected,
         names: selected.map(function (h) { return h.name; }),
         result: result,
         score: lineupResultScore(result),
-        effectiveCavAtk: result.effectiveAttacker.cav.atk,
+        effectiveCavAtk: eff.cav.atk,
         defenderLosses: result.defender.losses.total,
         attackerLosses: result.attacker.losses.total,
         verdict: result.verdict,
@@ -818,8 +905,16 @@
     var mode = simOpts.mode || heroOpts.mode || 'campo';
     var preOpts = clone(heroOpts);
     preOpts.mode = mode;
+    // Always include hero skills during offline pre-screening so turning off passive skill
+    // double-counting does not collapse all zero-armament combos to equal scores before DLL eval.
+    preOpts.includeHeroSkills = true;
+    preOpts.boostInfoIncludesHeroSkills = false;
+    var troopShares = activeTroopTypes(heroOpts.attackerTroops || (input && input.attacker && input.attacker.troops)).shares;
     var candidates = suggestLineups(roster, input, preOpts);
-    var maxCandidates = Math.max(1, Math.min(candidates.length, heroOpts.maxDllCandidates || 15));
+    // The offline Legacy JS pre-screen orders candidates differently from BattleSimDll: with 15 candidates
+    // the DLL-best lineup was missed (e.g. pre-screen position 66 of 126 on a 424 Wonder test).
+    // Evaluate up to 80 pre-screened candidates by default (~4 s locally) unless the caller sets a limit.
+    var maxCandidates = Math.max(1, Math.min(candidates.length, heroOpts.maxDllCandidates || 80));
     var toEval = candidates.slice(0, maxCandidates);
     if (!toEval.length) return { engine: 'BattleSimDll', mode: mode, evaluatedCount: 0, ranked: [] };
 
@@ -851,7 +946,7 @@
           heroes: cand.heroes,
           names: cand.names.slice(),
           result: r,
-          score: lineupResultScore(r),
+          score: lineupResultScore(r, troopShares),
           effectiveCavAtk: eff.cav ? eff.cav.atk : 0,
           defenderLosses: r.defender.losses.total,
           attackerLosses: r.attacker.losses.total,

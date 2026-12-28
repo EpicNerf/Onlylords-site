@@ -162,7 +162,7 @@ test('Army Armament stats apply to every troop type; typed stats stay on their t
   assert.equal(eff.cav.hp, 0);
 });
 
-test("Eric's mix-hero scenario: Gold Lore Weaver + two 10% Cav ATK beats traditional 30% Cav leaders", () => {
+test("Nerf's mix-hero scenario: Gold Lore Weaver + two 10% Cav ATK beats traditional 30% Cav leaders", () => {
   const lore = H.normalizeHero({
     id: 'lore_weaver', name: 'Lore Weaver', type: 'cav', grade: 5, level: 60,
     armament: H.twoTenCavAtkArmament()
@@ -680,4 +680,74 @@ test('rankLineupsWithBattleSim evaluates realistic candidates through BattleSimD
   }
   assert.ok(out.ranked[0].ids.includes('watcher'), 'DLL ranking must pick the combo with lower DLL attacker losses');
   assert.equal(out.ranked[0].attackerLosses, 15000);
+});
+
+test('rankLineupsWithBattleSim pre-screens real combat heroes even when boostInfoIncludesHeroSkills is true', async () => {
+  const roster = [
+    { id: 'prima_donna', name: 'Prima Donna', grade: 5, level: 60 },
+    { id: 'tracker', name: 'Tracker', grade: 5, level: 60 },
+    { id: 'bombin_goblin', name: "Bombin' Goblin", grade: 5, level: 60 },
+    { id: 'snow_queen', name: 'Snow Queen', grade: 5, level: 60 },
+    { id: 'demon_slayer', name: 'Demon Slayer', grade: 5, level: 60 },
+    { id: 'rose_knight', name: 'Rose Knight', grade: 5, level: 60 },
+    { id: 'songstress_of_the_sea', name: 'Songstress of the Sea', grade: 5, level: 60 },
+    { id: 'berserker', name: 'Berserker', grade: 5, level: 60 },
+    { id: 'child_of_light', name: 'Child of Light', grade: 5, level: 60 },
+    { id: 'barbarian', name: 'Barbarian', grade: 5, level: 60 },
+    { id: 'lore_weaver', name: 'Lore Weaver', grade: 5, level: 60 },
+    { id: 'storm_fox', name: 'Storm Fox', grade: 5, level: 60 }
+  ];
+  const input = {
+    attacker: {
+      troops: { inf: { 1: 0, 2: 0, 3: 0, 4: 4, 5: 0 }, rng: { 1: 0, 2: 0, 3: 0, 4: 4, 5: 0 }, cav: { 1: 0, 2: 0, 3: 0, 4: 800000, 5: 1200000 }, siege: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } },
+      formation: 'rng_phalanx',
+      stats: { army: { atk: 400, def: 200, hp: 300 }, typed: { inf: { atk: 100, def: 100, hp: 100 }, rng: { atk: 100, def: 100, hp: 100 }, cav: { atk: 500, def: 100, hp: 100 }, siege: { atk: 0, def: 0, hp: 0 } } }
+    },
+    defender: {
+      troops: { inf: { 1: 0, 2: 2000000, 3: 0, 4: 500000, 5: 0 }, rng: { 1: 0, 2: 2000000, 3: 0, 4: 500000, 5: 0 }, cav: { 1: 0, 2: 2000000, 3: 0, 4: 500000, 5: 0 }, siege: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } },
+      formation: 'inf_phalanx',
+      stats: { army: { atk: 300, def: 200, hp: 300 }, typed: { inf: { atk: 200, def: 100, hp: 100 }, rng: { atk: 200, def: 100, hp: 100 }, cav: { atk: 200, def: 100, hp: 100 }, siege: { atk: 0, def: 0, hp: 0 } } }
+    }
+  };
+  let seenIncludeSkills = null;
+  const seenCombos = [];
+  const fakeClient = {
+    async simulateRemote(simIn, opts) {
+      seenIncludeSkills = opts.attacker.includeHeroSkills;
+      const slugs = opts.attacker.heroes.map(h => h.slug);
+      seenCombos.push(slugs);
+      const cavCount = slugs.filter(s => ['rose_knight', 'songstress_of_the_sea', 'berserker', 'child_of_light', 'barbarian'].includes(s)).length;
+      return {
+        result: {
+          winner: 'attacker',
+          verdict: 'BURN',
+          mode: opts.mode,
+          seed: 1,
+          attacker: { losses: { total: 500000 - cavCount * 10000 } },
+          defender: { losses: { total: 2000000 + cavCount * 100000 } }
+        }
+      };
+    }
+  };
+  const out = await H.rankLineupsWithBattleSim(
+    roster,
+    input,
+    fakeClient,
+    { mode: 'campo', attacker: { includeHeroSkills: false } },
+    { includeHeroSkills: false, boostInfoIncludesHeroSkills: true, maxDllCandidates: 5 }
+  );
+  assert.equal(seenIncludeSkills, false, 'preserves caller includeHeroSkills=false on BattleSimDll calls');
+  assert.ok(seenCombos.some(c => c.includes('rose_knight') && c.includes('child_of_light')), 'pre-screens Cav combat heroes rather than arbitrary roster order');
+  assert.equal(out.ranked.length, 5);
+});
+
+test('HERO_CATALOG includes IGG deployed heroes Pegasus (Inf) and Stellina Unicorno (Cav)', () => {
+  const peg = H.heroSkillBonuses({ id: 'pegasus', grade: 5 });
+  assert.equal(peg.army.hp, 25);
+  assert.equal(peg.typed.inf.def, 50);
+  assert.equal(peg.typed.inf.atk, 30);
+  const stel = H.heroSkillBonuses({ id: 'stellina_unicorno', grade: 5 });
+  assert.equal(stel.army.def, 25);
+  assert.equal(stel.typed.cav.hp, 50);
+  assert.equal(stel.typed.cav.atk, 30);
 });

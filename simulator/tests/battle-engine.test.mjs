@@ -131,7 +131,7 @@ test('deterministic, repeatable output', () => {
   assert.equal(E.sweepFormations(input).length, 6);
 });
 
-test('presets: sizes are exact, Eric cav stats match the recovered screenshot', () => {
+test('presets: sizes are exact, Nerf cav stats match the recovered screenshot', () => {
   for (const p of P.ARMY_PRESETS) { const t = p.build(); const n = E.totalTroops(t); assert.ok(n > 0, p.key); }
   const blast = P.ARMY_PRESETS.find((p) => p.key === 'eric_cav_blast');
   assert.equal(E.totalTroops(blast.build()), 2375000);
@@ -229,7 +229,7 @@ test("2026 leader-deployed stat presets and Inf : Rng : Cav ratios", () => {
   assert.equal(E.totalTroops(jun.build()), 2375000);
 });
 
-test('attacker wounded/dead split is a 60/40 estimate calibrated to Eric rally reports', () => {
+test('attacker wounded/dead split is a 60/40 estimate calibrated to Nerf rally reports', () => {
   assert.equal(E.DEFAULT_PARAMS.attackerWoundedPct, 60);
   assert.equal(E.VERSION, '1.1');
 
