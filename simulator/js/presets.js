@@ -1,7 +1,7 @@
 /*!
  * OnlyLords — presets.js
  * Stat profiles and army presets.
- * 2026 war stats are Eric's leader-deployed numbers from his Lords Mobile account.
+ * 2026 war stats are Epic Nerf's leader-deployed numbers from the Nerf'd Warbook account.
  * Older Cav profiles are the Oct 2025 stat screenshots (chat 09, 2025-10-07).
  * Composition ratios are Inf : Rng : Cav (569 = 5 Inf / 6 Rng / 9 Cav = 25% / 30% / 45%).
  */
@@ -32,7 +32,7 @@
   var STAT_PROFILES = {
     nerf_mix_sep2026: {
       name: "Nerf's Mix (Sep 2026, Leader Deployed)",
-      source: "Eric's account, Sep 2026, leader deployed. Typed % are the stat screen; Army % stacks on every type. Still editable.",
+      source: "Epic Nerf's account, Sep 2026, leader deployed. Typed % are the stat screen; Army % stacks on every type. Still editable.",
       stats: {
         typed: typedStats(
           { atk: 561.56, def: 732.89, hp: 616.72 },
@@ -45,7 +45,7 @@
     },
     nerf_cav_blast_jun2026: {
       name: "Nerf's Cav Blast (Jun 2026, Leader Deployed)",
-      source: "Eric's account, Jun 2026, leader deployed. Cavalry is the blast line. Infantry and Ranged keep his June mix baseline (Inf 633.35/647.48/566.17, Rng 630.16/560.14/547.87), not a second blast build.",
+      source: "Epic Nerf's account, Jun 2026, leader deployed. Cavalry is the blast line. Infantry and Ranged keep his June mix baseline (Inf 633.35/647.48/566.17, Rng 630.16/560.14/547.87), not a second blast build.",
       stats: {
         typed: typedStats(
           { atk: 633.35, def: 647.48, hp: 566.17 },
@@ -62,12 +62,12 @@
       stats: { typed: typedAll(300, 300, 300), army: { atk: 0, def: 0, hp: 0 }, bonuses: noBonuses() }
     },
     eric_cav_base: {
-      name: 'Eric — Cav (base, Oct 2025)',
+      name: 'Nerf — Cav (base, Oct 2025)',
       source: 'chat 09 stat screenshot: Cav ATK +367.01%, DEF +355.15%, HP +414.89%',
       stats: { typed: { inf: { atk: 0, def: 0, hp: 0 }, rng: { atk: 0, def: 0, hp: 0 }, cav: { atk: 367.01, def: 355.15, hp: 414.89 }, siege: { atk: 0, def: 0, hp: 0 } }, army: { atk: 0, def: 0, hp: 0 }, bonuses: noBonuses() }
     },
     eric_cav_event: {
-      name: 'Eric — Cav (event buffs, Oct 2025)',
+      name: 'Nerf — Cav (event buffs, Oct 2025)',
       source: 'chat 09 stat screenshot: Cav ATK +1153.83%, DEF +589.36%, HP +578.3%',
       stats: { typed: { inf: { atk: 0, def: 0, hp: 0 }, rng: { atk: 0, def: 0, hp: 0 }, cav: { atk: 1153.83, def: 589.36, hp: 578.3 }, siege: { atk: 0, def: 0, hp: 0 } }, army: { atk: 0, def: 0, hp: 0 }, bonuses: noBonuses() }
     },
@@ -161,13 +161,13 @@
       build: cavBlastTroops
     },
     {
-      key: 'eric_cav_blast', side: 'attacker', name: "Eric's Cav Blast (event, Oct 2025)",
+      key: 'eric_cav_blast', side: 'attacker', name: "Nerf's Cav Blast (event, Oct 2025)",
       note: '2.375M, 60% T5 / 40% T4 Cav + 5 T1 Inf and 5 T1 Ranged buffers in Ranged Phalanx so the enemy hits the buffers first (wiki lineup tip). T1 buffers walk faster than T5 Cav, so they never slow the march. Oct 2025 event Cav stats.',
       formation: 'rng_phalanx', profile: 'eric_cav_event',
       build: cavBlastTroops
     },
     {
-      key: 'eric_cav_blast_base', side: 'attacker', name: "Eric's Cav Blast (base stats, Oct 2025)",
+      key: 'eric_cav_blast_base', side: 'attacker', name: "Nerf's Cav Blast (base stats, Oct 2025)",
       note: 'Same rally with base (non-event) Oct 2025 Cav stats.',
       formation: 'rng_phalanx', profile: 'eric_cav_base',
       build: cavBlastTroops

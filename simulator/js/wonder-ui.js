@@ -74,11 +74,41 @@
     pane.querySelector('#w-winner-rule').value = state.winnerRule;
   }
 
+  function scaleCjkUnit(s) {
+    var units = [['(?:千万|千萬|천만)', 1e7], ['(?:百万|百萬|백만)', 1e6], ['(?:亿|億|억)', 1e8], ['万|萬|만', 1e4], ['千|천', 1e3], ['แสน', 1e5], ['หมื่น', 1e4]];
+    for (var i = 0; i < units.length; i++) {
+      var m = s.match(new RegExp('^(-?\\d+(?:\\.\\d+)?)\\s*(?:' + units[i][0] + ')$'));
+      if (m) return String(Number(m[1]) * units[i][1]);
+    }
+    return s;
+  }
   function parseBuf(text) {
     var out = {};
-    String(text || '').split(',').forEach(function (part) {
-      var m = part.trim().match(/^(inf|rng|cav|siege)\s*:\s*([\d,]+)\s*(?::\s*T?([1-5]))?$/i);
-      if (m) out[m[1].toLowerCase()] = { count: Number(m[2].replace(/,/g, '')), tier: Number(m[3] || 4) };
+    // A leading plus on a buffer count (inf:+50000:T4) used to drop that buffer.
+    // Split only between buffer entries. A comma inside a count (inf:50,000:T4) is a thousands separator.
+    // Semicolons and new lines also separate buffer entries (they used to drop every buffer).
+    String(text || '').replace(/['\u2019]/g, '').replace(/[\uff10-\uff19]/g, function (ch) { return String.fromCharCode(ch.charCodeAt(0) - 0xff10 + 48); }).replace(/\uff0c/g, ',').replace(/\uff0e/g, '.').replace(/\uff0b/g, '+').replace(/[\u0660-\u0669]/g, function (ch) { return String.fromCharCode(ch.charCodeAt(0) - 0x0660 + 48); }).replace(/[\u06f0-\u06f9]/g, function (ch) { return String.fromCharCode(ch.charCodeAt(0) - 0x06f0 + 48); }).replace(/\u066c/g, ',').replace(/\u066b/g, '.').replace(/,\s*$/, '').split(/[;\n\r\/|&]+|,(?=\s*(?:inf|rng|cav|siege)\s*:)/i).forEach(function (part) {
+      var piece = part.trim().replace(/['\u2019]/g, '');
+      piece = piece.replace(/ｍ(?=\s*(?::|$))/i, 'm').replace(/ｋ(?=\s*(?::|$))/i, 'k');
+      piece = piece.replace(/\s*(?:millions?|mil|mln|mio|mill|millionen|millones|milioni|milione|milhões|milhoes|milhão|milhao|milyon|miljoen|millón|millon|juta|milion(?:a|ów|ow|e|y)?|miljon(?:er)?|млн|миллион(?:а|ов)?|milioane|millió|millio|milijon(?:ų|u)?|triệu|ล้าน|مليون|мільйон(?:а|и|ів)?|milion(?:u|ů)?|milijonas|milijono|milijoni|miljoni|miljonit|jt)\.?(?=\s*(?::|$))/i, 'm');
+      piece = piece.replace(/\s*(?:thousands?|thou|tausend|mille|mila|milhares|bin|duizend|ribu|tysięcy|tysiecy|tysiące|tysiace|tysiąc|tysiac|tusen|тыс|тысяч(?:а|и)?|mii|ezer|tisuća|tisuca|tūkstančių|tukstanciu|nghìn|ngàn|ngan|พัน|ألف|الف|tsd|tisíc|tisic|tisíce|тисяч(?:а|і)?|tūkstančiai|tuhat|tuhatta|rb)\.?(?=\s*(?::|$))/i, 'k');
+      piece = piece.replace(/(\d+(?:\.\d+)?)\s*[万萬](?=\s*(?::|$))/, function (_, n) { return String(Number(n) * 10000); });
+      piece = piece.replace(/(\d+(?:\.\d+)?)\s*(千万|千萬|천만|百万|百萬|백만|亿|億|억|万|萬|만|千|천|แสน|หมื่น)(?=\s*(?::|$))/, function (_, n, u) {
+        var mult = /^(?:千万|千萬|천만)$/.test(u) ? 1e7 : /^(?:百万|百萬|백만)$/.test(u) ? 1e6 : /^(?:亿|億|억)$/.test(u) ? 1e8 : /^(?:万|萬|만)$/.test(u) ? 1e4 : /^(?:千|천)$/.test(u) ? 1e3 : u === 'แสน' ? 1e5 : 1e4;
+        return String(Number(n) * mult);
+      });
+      var m = piece.match(/^(inf|rng|cav|siege)\s*:\s*\+?([\d.,\s_]+)\s*([km])?\s*(?::\s*T?([1-5]))?$/i);
+      if (!m) return;
+      var raw = m[2].replace(/[\s_]/g, '');
+      if (/^\d{1,3}(?:\.\d{3})+,\d{1,3}$/.test(raw)) raw = raw.replace(/\./g, '').replace(',', '.');
+      else if (/^\d{1,3}(?:\.\d{3}){2,}$/.test(raw)) raw = raw.replace(/\./g, '');
+      if (/^\d{1,3}(,\d{3})+$/.test(raw)) raw = raw.replace(/,/g, '');
+      else if (/^\d+,\d{1,2}$/.test(raw)) raw = raw.replace(',', '.');
+      else raw = raw.replace(/,/g, '');
+      var n = Number(raw);
+      if (!isFinite(n)) return;
+      var mult = (m[3] || '').toLowerCase() === 'm' ? 1e6 : (m[3] || '').toLowerCase() === 'k' ? 1e3 : 1;
+      out[m[1].toLowerCase()] = { count: Math.max(0, n * mult), tier: Number(m[4] || 4) };
     });
     return out;
   }
@@ -87,13 +117,71 @@
     pane.querySelectorAll('[data-w]').forEach(function (el) {
       var p = el.dataset.w.split('.');
       var s = state[p[0]];
-      if (p[1] === 'troops') s.troops[p[2]][p[3]] = Math.max(0, Math.floor(Number(String(el.value).replace(/[^\d.]/g, '')) || 0));
+      if (p[1] === 'troops') {
+        // A leading minus was stripped, so -50000 became 50000. k/m suffixes were dropped, so 50k became 50.
+        var rawTroop = String(el.value || '').trim().toLowerCase().replace(/['\u2019]/g, '');
+        rawTroop = rawTroop.replace(/\s+(?:troops|troop|soldiers|soldier|units)$/i, '');
+        // Unicode minus used to be unreadable, so the stored count stayed instead of becoming 0.
+        rawTroop = rawTroop.replace(/[−–—]/g, '-');
+        rawTroop = rawTroop.replace(/[\uff10-\uff19]/g, function (ch) { return String.fromCharCode(ch.charCodeAt(0) - 0xff10 + 48); })
+          .replace(/\uff0c/g, ',').replace(/\uff0e/g, '.')
+          .replace(/[\u0660-\u0669]/g, function (ch) { return String.fromCharCode(ch.charCodeAt(0) - 0x0660 + 48); })
+          .replace(/[\u06f0-\u06f9]/g, function (ch) { return String.fromCharCode(ch.charCodeAt(0) - 0x06f0 + 48); })
+          .replace(/\u066c/g, ',').replace(/\u066b/g, '.');
+        // A leading plus (+500000) used to be treated as unreadable, so the stored count stayed.
+        // Fullwidth plus was not folded here either.
+        rawTroop = rawTroop.replace(/\uff0b/g, '+').replace(/^\+/, '');
+        // Same suffixes as the main troop fields: million/mill/mio, thousand/thou, fullwidth m/k, and 万.
+        rawTroop = rawTroop.replace(/ｍ$/i, 'm').replace(/ｋ$/i, 'k').replace(/\.$/, '');
+        rawTroop = rawTroop.replace(/\s*(?:millions?|mil|mln|mio|mill|millionen|millones|milioni|milione|milhões|milhoes|milhão|milhao|milyon|miljoen|millón|millon|juta|milion(?:a|ów|ow|e|y)?|miljon(?:er)?|млн|миллион(?:а|ов)?|milioane|millió|millio|milijon(?:ų|u)?|triệu|ล้าน|مليون|мільйон(?:а|и|ів)?|milion(?:u|ů)?|milijonas|milijono|milijoni|miljoni|miljonit|jt)\.?$/i, 'm');
+        rawTroop = rawTroop.replace(/\s*(?:thousands?|thou|tausend|mille|mila|milhares|bin|duizend|ribu|tysięcy|tysiecy|tysiące|tysiace|tysiąc|tysiac|tusen|тыс|тысяч(?:а|и)?|mii|ezer|tisuća|tisuca|tūkstančių|tukstanciu|nghìn|ngàn|ngan|พัน|ألف|الف|tsd|tisíc|tisic|tisíce|тисяч(?:а|і)?|tūkstančiai|tuhat|tuhatta|rb)\.?$/i, 'k');
+        var manTroop = rawTroop.match(/^(\d+(?:\.\d+)?)\s*[万萬]$/);
+        if (manTroop) rawTroop = String(Number(manTroop[1]) * 10000);
+        rawTroop = scaleCjkUnit(rawTroop);
+        // Decimal comma before a scientific exponent (1,5e6) used to be unreadable here.
+        if (/^\d+,\d{1,2}e[+-]?\d+$/i.test(rawTroop)) rawTroop = rawTroop.replace(',', '.');
+        if (/^\d+(?:\.\d+)?e[+-]?\d+$/i.test(rawTroop)) rawTroop = String(Number(rawTroop));
+        // European grouping (1.200.000, 1.200,000) used to be rejected, so the stored count stayed.
+        if (/^\d{1,3}(?:\.\d{3})+,\d{1,3}(?:[km])?$/.test(rawTroop)) rawTroop = rawTroop.replace(/\./g, '').replace(',', '.');
+        else if (/^\d{1,3}(?:\.\d{3}){2,}(?:[km])?$/.test(rawTroop)) rawTroop = rawTroop.replace(/\./g, '');
+        // Unreadable text ("abc", "12x", "1.2.3") used to be stored as 0 or as its leading digits,
+        // while the field kept showing the bad text. Keep the stored count and show it again.
+        var troopBody = rawTroop.replace(/[km]$/, '').trim();
+        var troopReadable = rawTroop === '' || /^-/.test(rawTroop) || /^\d[\d,\s_]*(?:\.\d*)?$/.test(troopBody) || /^\.\d+$/.test(troopBody);
+        if (!troopReadable) { el.value = fmt(s.troops[p[2]][p[3]]); }
+        else if (/^-/.test(rawTroop)) { s.troops[p[2]][p[3]] = 0; el.value = '0'; }
+        else {
+          var suf = /[km]$/.test(rawTroop) ? rawTroop.slice(-1) : '';
+          var body = suf ? rawTroop.slice(0, -1) : rawTroop;
+          // A single comma with 1 or 2 following digits is a decimal comma (1,5m = 1.5m).
+          if (/^\d+,\d{1,2}$/.test(body.trim())) body = body.replace(',', '.');
+          body = body.replace(/,/g, '').replace(/[^\d.]/g, '');
+          var numTroop = Number(body) || 0;
+          if (suf === 'k') numTroop *= 1e3;
+          if (suf === 'm') numTroop *= 1e6;
+          s.troops[p[2]][p[3]] = Math.max(0, Math.floor(numTroop));
+        }
+      }
       else if (p[1] === 'familiars') s.familiars = Array.prototype.slice.call(el.selectedOptions).map(function (o) { return o.value; });
       else if (p[1] === 'bufferText') { s.bufferText = el.value; s.buffers = parseBuf(el.value); }
       else s[p[1]] = el.value;
     });
     state.tieBreak = pane.querySelector('#w-tie').value;
-    state.frontGap = Math.max(0.1, Number(pane.querySelector('#w-gap').value) || 2);
+    var gapEl = pane.querySelector('#w-gap');
+    var gapText = String(gapEl.value || '').trim();
+    gapText = gapText.replace(/[−–—]/g, '-');
+    // Fullwidth and Arabic-Indic gap text used to be rejected, so the previous gap stayed.
+    gapText = gapText.replace(/[\uff10-\uff19]/g, function (ch) { return String.fromCharCode(ch.charCodeAt(0) - 0xff10 + 48); })
+      .replace(/\uff0e/g, '.').replace(/\uff0c/g, ',')
+      .replace(/[\u0660-\u0669]/g, function (ch) { return String.fromCharCode(ch.charCodeAt(0) - 0x0660 + 48); })
+      .replace(/[\u06f0-\u06f9]/g, function (ch) { return String.fromCharCode(ch.charCodeAt(0) - 0x06f0 + 48); })
+      .replace(/\u066b/g, '.').replace(/\u066c/g, ',');
+    if (/^-?\d+,\d{1,2}$/.test(gapText)) gapText = gapText.replace(',', '.');
+    var gapNum = Number(gapText);
+    // Unreadable gap text ("abc") used to reset the gap to 2 while the field kept showing the text.
+    if (gapText !== '' && !isFinite(gapNum)) { gapNum = state.frontGap; gapEl.value = String(state.frontGap); }
+    if (gapText !== '' && isFinite(gapNum) && gapNum < 0.1) { gapNum = 0.1; gapEl.value = '0.1'; }
+    state.frontGap = Math.max(0.1, gapNum || 2);
     state.fort = pane.querySelector('#w-fort').value;
     state.winnerRule = pane.querySelector('#w-winner-rule').value;
   }

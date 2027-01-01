@@ -181,6 +181,23 @@ test('imported per-hero Armaments are baked into BattleSimDll attacker stats onl
   assert.equal(payload.defender.stats.typed.cav.atk, DEC24_INPUT.defender.stats.typed.cav.atk);
 });
 
+test('BattleSimDll payload maps saved grade 0 to Common, not Gold', () => {
+  const payload = SC.buildPayload(DEC24_INPUT, {
+    mode: 'campo',
+    seed: 1,
+    attacker: {
+      includeHeroSkills: true,
+      heroes: [
+        { slug: 'lore_weaver', grade: 0 },
+        { slug: 'songstress_of_the_sea', grade: 5 }
+      ]
+    },
+    defender: { heroes: [], includeHeroSkills: true }
+  });
+  assert.equal(payload.attacker.heroes[0].s, 1);
+  assert.equal(payload.attacker.heroes[1].s, 5);
+});
+
 test('public simulator sources do not fetch the private relay profile or embed a room code', () => {
   const files = ['js/app.js', 'js/heroes.js', 'js/lords-sim-client.js', 'index.html'];
   for (const file of files) {
@@ -189,4 +206,189 @@ test('public simulator sources do not fetch the private relay profile or embed a
     assert.equal(/onlylords-warbot-relay\.fly\.dev/.test(text), false, file + ' must not contact the warbot relay');
     assert.equal(/room[_-]?code/i.test(text), false, file + ' must not mention a room code');
   }
+});
+
+test('toSimulatorResult labels 0-survivor defender hold as CAPPED, not WALKBACK', () => {
+  const fakeCapped = {
+    ok: true, engine: 'BattleSimDll', mode: 'campo', seed: 1,
+    winner: 'defender', resultado: 2, steps: 220, elapsedMs: 6.2,
+    attacker: {
+      sent: { total: 500000, byType: { inf: 500000, rng: 0, cav: 0, siege: 0 }, byTier: { inf: { 5: 380000, 4: 120000 }, rng: {}, cav: {}, siege: {} } },
+      lost: { total: 500000, byType: { inf: 500000, rng: 0, cav: 0, siege: 0 }, byTier: { inf: { 5: 380000, 4: 120000 }, rng: {}, cav: {}, siege: {} } },
+    },
+    defender: {
+      sent: { total: 9300000, byType: { inf: 3100000, rng: 3100000, cav: 3100000, siege: 0 }, byTier: { inf: { 4: 600000, 2: 2500000 }, rng: { 4: 600000, 2: 2500000 }, cav: { 4: 600000, 2: 2500000 }, siege: {} } },
+      lost: { total: 282684, byType: { inf: 282684, rng: 0, cav: 0, siege: 0 }, byTier: { inf: { 2: 282684 }, rng: {}, cav: {}, siege: {} } },
+    },
+    trace: [], limits: [], unwired: [],
+  };
+  const r = SC.toSimulatorResult(fakeCapped, DEC24_INPUT);
+  assert.equal(r.winner, 'defender');
+  assert.equal(r.verdict, 'CAPPED');
+  assert.equal(r.attacker.survived, 0);
+  assert.match(r.verdictDetail, /wiped|0 survivors/i);
+});
+
+test('toSimulatorResult uses WONDER CAPTURED and DEFENDER HOLDS in wonder mode', () => {
+  const base = {
+    ok: true, engine: 'BattleSimDll', mode: 'wonder', seed: 1, steps: 401, elapsedMs: 11.0,
+    attacker: {
+      sent: { total: 4000000, byType: { inf: 1600000, rng: 800000, cav: 1600000, siege: 0 }, byTier: { inf: { 5: 960000, 4: 640000 }, rng: { 5: 480000, 4: 320000 }, cav: { 5: 960000, 4: 640000 }, siege: {} } },
+      lost: { total: 1500000, byType: { inf: 600000, rng: 300000, cav: 600000, siege: 0 }, byTier: { inf: { 4: 600000 }, rng: { 4: 300000 }, cav: { 4: 600000 }, siege: {} } },
+    },
+    defender: {
+      sent: { total: 4000000, byType: { inf: 1600000, rng: 1600000, cav: 800000, siege: 0 }, byTier: { inf: { 5: 960000, 4: 640000 }, rng: { 5: 960000, 4: 640000 }, cav: { 5: 480000, 4: 320000 }, siege: {} } },
+      lost: { total: 1400000, byType: { inf: 500000, rng: 500000, cav: 400000, siege: 0 }, byTier: { inf: { 4: 500000 }, rng: { 4: 500000 }, cav: { 4: 400000 }, siege: {} } },
+    },
+    trace: [], limits: [], unwired: [],
+  };
+  const rDef = SC.toSimulatorResult(Object.assign({}, base, { winner: 'defender', resultado: 2 }), DEC24_INPUT);
+  assert.equal(rDef.verdict, 'DEFENDER HOLDS');
+  const rAtk = SC.toSimulatorResult(Object.assign({}, base, { winner: 'attacker', resultado: 1 }), DEC24_INPUT);
+  assert.equal(rAtk.verdict, 'WONDER CAPTURED');
+});
+
+test('describeCounter uses single-type wedge frontlines and skips empty troop layers', () => {
+  const cavAtk = { inf: { 4: 0 }, rng: { 4: 0 }, cav: { 4: 1000000 }, siege: { 4: 0 } };
+  const infAtk = { inf: { 4: 1000000 }, rng: { 4: 0 }, cav: { 4: 0 }, siege: { 4: 0 } };
+  const fullDef = { inf: { 4: 500000 }, rng: { 4: 500000 }, cav: { 4: 500000 }, siege: { 4: 0 } };
+  const zeroInfDef = { inf: { 4: 0 }, rng: { 4: 500000 }, cav: { 4: 500000 }, siege: { 4: 0 } };
+
+  // Cav vs Inf Wedge = Counter Advantage (Inf front)
+  const c1 = SC.describeCounter(cavAtk, fullDef, 'inf_wedge');
+  assert.deepEqual(c1.defenderFront, ['inf']);
+  assert.equal(c1.label, 'Counter Advantage');
+
+  // Inf vs Inf Wedge = Neutral (Inf front, not Countered by Cav)
+  const c2 = SC.describeCounter(infAtk, fullDef, 'inf_wedge');
+  assert.deepEqual(c2.defenderFront, ['inf']);
+  assert.equal(c2.label, 'Neutral');
+
+  // Cav vs Rng Wedge = Countered (Rng front, not Mixed Front)
+  const c3 = SC.describeCounter(cavAtk, fullDef, 'rng_wedge');
+  assert.deepEqual(c3.defenderFront, ['rng']);
+  assert.equal(c3.label, 'Countered');
+
+  // Verified against live BattleSimDll: phalanxes engage Inf->Cav->Rng / Rng->Inf->Cav / Cav->Rng->Inf;
+  // wedges engage Inf->Rng->Cav / Rng->Cav->Inf / Cav->Inf->Rng.
+  const rngAtk = { inf: { 4: 0 }, rng: { 4: 1000000 }, cav: { 4: 0 }, siege: { 4: 0 } };
+  const c4 = SC.describeCounter(rngAtk, zeroInfDef, 'inf_phalanx');
+  assert.deepEqual(c4.defenderFront, ['cav']);
+  assert.equal(c4.label, 'Counter Advantage');
+  const c5 = SC.describeCounter(infAtk, zeroInfDef, 'inf_wedge');
+  assert.deepEqual(c5.defenderFront, ['rng']);
+  assert.equal(c5.label, 'Counter Advantage');
+  const zeroRngDef = { inf: { 4: 500000 }, rng: { 4: 0 }, cav: { 4: 500000 }, siege: { 4: 0 } };
+  assert.deepEqual(SC.describeCounter(cavAtk, zeroRngDef, 'rng_phalanx').defenderFront, ['inf']);
+  assert.deepEqual(SC.describeCounter(rngAtk, zeroRngDef, 'rng_wedge').defenderFront, ['cav']);
+  const zeroCavDef = { inf: { 4: 500000 }, rng: { 4: 500000 }, cav: { 4: 0 }, siege: { 4: 0 } };
+  assert.deepEqual(SC.describeCounter(infAtk, zeroCavDef, 'cav_phalanx').defenderFront, ['rng']);
+  assert.deepEqual(SC.describeCounter(cavAtk, zeroCavDef, 'cav_wedge').defenderFront, ['inf']);
+});
+
+test('parseFamiliarList and parseHeroList resolve aliases and flag unrecognized names', () => {
+  const fams = SC.parseFamiliarList('Bon Appetit, Weevil, Helldrider, BW, FakeFam');
+  assert.deepEqual(fams.items.map((x) => x.name), ['Bon Appeti', 'Evil Weevil', 'Hell Drider', 'Blackwing']);
+  assert.deepEqual(fams.unrecognized, ['FakeFam']);
+
+  const heroes = SC.parseHeroList('Big Guy, Songstress, Dreamwitch, Rose, FakeHero', 5);
+  assert.deepEqual(heroes.items.map((x) => x.name), ['The Big Guy', 'Songstress of the Sea', 'Dream Witch', 'Rose Knight']);
+  assert.deepEqual(heroes.unrecognized, ['FakeHero']);
+});
+
+test('buildPayload defaults blank castle Wall HP to 240000 while keeping explicit 0 as broken wall', () => {
+  const pBlank = SC.buildPayload(DEC24_INPUT, { mode: 'castillo', wall: { hp: '', def: '', tower: '' } });
+  assert.equal(pBlank.wall.hp, 240000);
+
+  const pZero = SC.buildPayload(DEC24_INPUT, { mode: 'castillo', wall: { hp: 0, def: 0, tower: 0 } });
+  assert.equal(pZero.wall.hp, 0);
+
+  const pCustom = SC.buildPayload(DEC24_INPUT, { mode: 'castillo', wall: { hp: 500000, def: 300, tower: 0 } });
+  assert.equal(pCustom.wall.hp, 500000);
+});
+
+
+test('toSimulatorResult: 0-troop castle wall hold/cap is not mislabeled Empty Target', () => {
+  const input = {
+    attacker: { troops: { inf: { 1: 10000 } }, formation: 'inf_phalanx', stats: {} },
+    defender: { troops: {}, formation: 'inf_phalanx', stats: {}, infirmaryCapacity: 500000, currentWounded: 0 },
+    params: { attackerWoundedPct: 60 }
+  };
+  const cappedWall = SC.toSimulatorResult({
+    ok: true, mode: 'castillo', seed: 1, winner: 'defender', resultado: 2, steps: 20, elapsedMs: 12,
+    attacker: { sent: { total: 10000 }, lost: { total: 10000, byTier: { inf: { 1: 10000 } } } },
+    defender: { sent: { total: 0 }, lost: { total: 0, byTier: {} } },
+    wall: { startHp: 500000, endHp: 500000, trapsStart: [0,0,0,80000,0,0,0,80000,0,0,0,80000], trapsEnd: [0,0,0,0,0,0,0,0,0,0,0,5] },
+    trace: []
+  }, input);
+  assert.equal(cappedWall.winner, 'defender');
+  assert.equal(cappedWall.verdict, 'CAPPED');
+
+  const wallHeld = SC.toSimulatorResult({
+    ok: true, mode: 'castillo', seed: 1, winner: 'defender', resultado: 2, steps: 40, elapsedMs: 12,
+    attacker: { sent: { total: 10000 }, lost: { total: 0, byTier: {} } },
+    defender: { sent: { total: 0 }, lost: { total: 0, byTier: {} } },
+    wall: { startHp: 500000, endHp: 500000, trapsStart: Array(12).fill(0), trapsEnd: Array(12).fill(0) },
+    trace: []
+  }, input);
+  assert.equal(wallHeld.winner, 'defender');
+  assert.equal(wallHeld.verdict, 'WALL HOLDS');
+});
+
+test('toSimulatorResult flags BattleSimDll 20M per-cell troop clamping', () => {
+  const input = {
+    attacker: { troops: { rng: { 5: 1785677, 4: 976291 } }, formation: 'cav_wedge', stats: {} },
+    defender: { troops: { cav: { 4: 1800000, 2: 29872702 } }, formation: 'inf_phalanx', stats: {}, infirmaryCapacity: 500000, currentWounded: 0 },
+    params: { attackerWoundedPct: 60 }
+  };
+  const res = SC.toSimulatorResult({
+    ok: true, mode: 'campo', seed: 1, winner: 'attacker', resultado: 1, steps: 100, elapsedMs: 30,
+    attacker: { sent: { total: 2761968 }, lost: { total: 800000, byTier: { rng: { 5: 400000, 4: 400000 } } } },
+    defender: { sent: { total: 21800000 }, lost: { total: 15000000, byTier: { cav: { 4: 900000, 2: 14100000 } } } },
+    trace: []
+  }, input);
+  assert.equal(res.clampedTroops.length, 1);
+  assert.equal(res.clampedTroops[0].side, 'defender');
+  assert.equal(res.clampedTroops[0].type, 'cav');
+  assert.equal(res.clampedTroops[0].tier, 2);
+  assert.equal(res.clampedTroops[0].requested, 29872702);
+  assert.equal(res.clampedTroops[0].sent, 20000000);
+});
+
+test('buildPayload converts castle trapsT1..T4 into 12-slot BattleSimDll trap array', () => {
+  const input = {
+    attacker: { troops: { inf: { 4: 100000 } }, formation: 'inf_phalanx', stats: {} },
+    defender: { troops: { inf: { 4: 100000 } }, formation: 'inf_phalanx', stats: {} }
+  };
+  const p = SC.buildPayload(input, { mode: 'castillo', wall: { hp: 586193, trapsT4: 5701, trapsT3: 108393 } });
+  assert.equal(p.wall.traps.length, 12);
+  assert.equal(p.wall.traps.reduce((s, x) => s + x, 0), 5701 + 108393);
+  assert.equal(p.wall.traps[2] + p.wall.traps[6] + p.wall.traps[10], 108393);
+  assert.equal(p.wall.traps[3] + p.wall.traps[7] + p.wall.traps[11], 5701);
+});
+
+test('describeCounter matches BattleSimDll 2nd-layer engagement order across all 6 formations', () => {
+  const att = { inf: { 4: 100000 } };
+  const cases = [
+    ['inf_phalanx', { rng: { 4: 1000 }, cav: { 4: 1000 } }, ['cav']],
+    ['rng_phalanx', { inf: { 4: 1000 }, cav: { 4: 1000 } }, ['inf']],
+    ['cav_phalanx', { inf: { 4: 1000 }, rng: { 4: 1000 } }, ['rng']],
+    ['inf_wedge',   { rng: { 4: 1000 }, cav: { 4: 1000 } }, ['rng']],
+    ['rng_wedge',   { inf: { 4: 1000 }, cav: { 4: 1000 } }, ['cav']],
+    ['cav_wedge',   { inf: { 4: 1000 }, rng: { 4: 1000 } }, ['inf']],
+  ];
+  for (const [form, defTroops, expectedFront] of cases) {
+    const c = SC.describeCounter(att, defTroops, form);
+    assert.deepEqual(c.defenderFront, expectedFront, form + ' 2nd layer');
+  }
+});
+
+test('FORM_LAYERS is exported and matches BattleSimDll 6-formation engagement order', () => {
+  assert.ok(SC.FORM_LAYERS, 'FORM_LAYERS exported');
+  assert.deepEqual(SC.FORM_LAYERS.inf_phalanx, [['inf'], ['cav'], ['rng'], ['siege']]);
+  assert.deepEqual(SC.FORM_LAYERS.rng_phalanx, [['rng'], ['inf'], ['cav'], ['siege']]);
+  assert.deepEqual(SC.FORM_LAYERS.cav_phalanx, [['cav'], ['rng'], ['inf'], ['siege']]);
+  assert.deepEqual(SC.FORM_LAYERS.inf_wedge, [['inf'], ['rng'], ['cav'], ['siege']]);
+  assert.deepEqual(SC.FORM_LAYERS.rng_wedge, [['rng'], ['cav'], ['inf'], ['siege']]);
+  assert.deepEqual(SC.FORM_LAYERS.cav_wedge, [['cav'], ['inf'], ['rng'], ['siege']]);
 });

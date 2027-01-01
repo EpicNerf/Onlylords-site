@@ -47,8 +47,19 @@
       <div class="row wrap">
         <button type="button" class="btn primary" id="suggest-lineup">Suggest best 5-hero lineup</button>
       </div>
+      <div id="profile-audit" class="profile-audit hidden"></div>
+      <div id="lineup-armament-summary" class="arm-summary-bar hidden"></div>
       <div id="lineup-suggest" class="muted small"></div>
       <div id="lineup-slots" class="lineup-slots"></div>
+      <div id="hero-roster-controls" class="roster-controls hidden">
+        <input type="search" id="hero-search" placeholder="Filter heroes by name or stat (e.g. Cav ATK, Lore)..." autocomplete="off">
+        <div class="row wrap" id="hero-filter-pills">
+          <button type="button" class="filter-pill on" data-hero-filter="all">All</button>
+          <button type="button" class="filter-pill" data-hero-filter="combat">Combat Armaments</button>
+          <button type="button" class="filter-pill" data-hero-filter="non_combat">Non-combat only</button>
+          <button type="button" class="filter-pill" data-hero-filter="missing">Missing Armament</button>
+        </div>
+      </div>
       <div id="hero-roster" class="hero-roster"></div>
     </div>
 
@@ -73,13 +84,14 @@
           <select id="battle-mode">
             <option value="campo" selected>Field (open ground)</option>
             <option value="castillo">Castle (wall &amp; traps)</option>
-            <option value="wonder">Wonder</option>
+            <option value="wonder">Wonder (Field combat math)</option>
           </select>
         </label>
-        <label id="seed-wrap">Seed (1–1000)
+        <label id="seed-wrap" title="RNG seed for hero and familiar targeting; pure troop-only fights are deterministic">Seed (1–1000)
           <input id="battle-seed" type="number" min="1" max="1000" value="1">
         </label>
       </div>
+      <p class="muted small" id="wonder-mode-note" style="margin-top:6px;display:none">Wonder mode uses the same open-field BattleSimDll combat math as Field (no wall/traps) and switches verdict labels to Wonder outcomes. Enter any Wonder-only ATK/DEF/HP bonuses or enemy debuffs directly in Boost Info / Debuffs.</p>
       <details class="sub" id="engine-extras-wrap">
         <summary>BattleSimDll extras (Debuffs · Counters · Mana · Familiars · Wall)</summary>
         <div class="grid2" style="margin-top:8px">
@@ -100,12 +112,17 @@
               <label>Rng mana %<input inputmode="decimal" data-extra="attacker.mana.rng" placeholder="0"></label>
               <label>Cav mana %<input inputmode="decimal" data-extra="attacker.mana.cav" placeholder="0"></label>
             </div>
-            <label>Familiars (comma-separated names, up to 5)<input data-extra-text="attacker.familiars" placeholder="e.g. Blackwing, Frostwing, Huey Hops"></label>
-            <div class="row wrap" style="margin-top:6px">
-              <label class="check"><input type="checkbox" data-extra-check="attacker.leader" checked> Leader deployed</label>
-              <label class="check"><input type="checkbox" data-extra-check="attacker.fury"> Battle Fury</label>
-              <label class="check"><input type="checkbox" data-extra-check="attacker.rally"> Rally</label>
+            <div class="fam-field">
+              <label>Familiars (pick from dropdown or edit list, up to 5)</label>
+              <div class="fam-picker" data-fam-picker="attacker">
+                <select data-fam-select="attacker" aria-label="Add attacker familiar"><option value="">+ Add familiar…</option></select>
+                <select data-fam-level="attacker" aria-label="Attacker familiar level" class="fam-level"><option value="10" selected>L10</option><option value="9">L9</option><option value="8">L8</option><option value="7">L7</option><option value="6">L6</option><option value="5">L5</option><option value="4">L4</option><option value="3">L3</option><option value="2">L2</option><option value="1">L1</option></select>
+                <button type="button" class="btn small" data-fam-add="attacker">Add</button>
+              </div>
+              <input data-extra-text="attacker.familiars" aria-label="Attacker familiars list" placeholder="e.g. Blackwing, Frostwing L5, Huey Hops" style="margin-top:4px">
+              <div class="fam-warn small" data-fam-warn="attacker" role="status"></div>
             </div>
+            <p class="muted small" style="margin-top:6px">Leader/gear, Battle Fury, and Rally ATK bonuses are entered directly in your Boost Info stats above.</p>
           </div>
           <div class="extra-col">
             <h4>Defender extras</h4>
@@ -124,20 +141,35 @@
               <label>Rng mana %<input inputmode="decimal" data-extra="defender.mana.rng" placeholder="0"></label>
               <label>Cav mana %<input inputmode="decimal" data-extra="defender.mana.cav" placeholder="0"></label>
             </div>
-            <label>Familiars (comma-separated names, up to 5)<input data-extra-text="defender.familiars" placeholder="e.g. Gargantua, Snow Beast, Bon Appeti"></label>
-            <div class="row wrap" style="margin-top:6px">
-              <label class="check"><input type="checkbox" data-extra-check="defender.leader" checked> Leader deployed</label>
-              <label class="check"><input type="checkbox" data-extra-check="defender.fury"> Battle Fury</label>
+            <label>Defender heroes (comma-separated names, up to 5, G5 unless you add G1-G5 or rank 1-8)<input data-extra-text="defender.heroes" placeholder="e.g. Rose Knight, Watcher, Child of Light, Snow Queen, Demon Slayer"></label>
+            <div class="fam-field">
+              <label>Familiars (pick from dropdown or edit list, up to 5)</label>
+              <div class="fam-picker" data-fam-picker="defender">
+                <select data-fam-select="defender" aria-label="Add defender familiar"><option value="">+ Add familiar…</option></select>
+                <select data-fam-level="defender" aria-label="Defender familiar level" class="fam-level"><option value="10" selected>L10</option><option value="9">L9</option><option value="8">L8</option><option value="7">L7</option><option value="6">L6</option><option value="5">L5</option><option value="4">L4</option><option value="3">L3</option><option value="2">L2</option><option value="1">L1</option></select>
+                <button type="button" class="btn small" data-fam-add="defender">Add</button>
+              </div>
+              <input data-extra-text="defender.familiars" aria-label="Defender familiars list" placeholder="e.g. Gargantua L5, Snow Beast, Bon Appeti" style="margin-top:4px">
+              <div class="fam-warn small" data-fam-warn="defender" role="status"></div>
             </div>
+            <p class="muted small" style="margin-top:6px">Defender hero battle skills are added on top of entered defender stats by BattleSimDll.</p>
           </div>
         </div>
-        <div id="wall-extras" class="grid3" style="margin-top:10px;display:none">
-          <label>Wall HP (blank = auto)<input inputmode="decimal" data-extra="wall.hp" placeholder="auto"></label>
-          <label>Wall DEF % (blank = auto)<input inputmode="decimal" data-extra="wall.def" placeholder="auto"></label>
-          <label>Tower ATK debuff % (blank = auto)<input inputmode="decimal" data-extra="wall.tower" placeholder="auto"></label>
+        <div id="wall-extras" style="margin-top:10px;display:none">
+          <div class="grid3">
+            <label>Wall HP (blank = 240k C25, 0 = broken)<input inputmode="decimal" data-extra="wall.hp" placeholder="240000"></label>
+            <label>Wall DEF % (blank = auto)<input inputmode="decimal" data-extra="wall.def" placeholder="auto"></label>
+            <label>Tower ATK debuff % (blank = auto)<input inputmode="decimal" data-extra="wall.tower" placeholder="auto"></label>
+          </div>
+          <div class="grid4" style="margin-top:6px">
+            <label>T4 Traps<input inputmode="numeric" data-extra="wall.trapsT4" placeholder="0"></label>
+            <label>T3 Traps<input inputmode="numeric" data-extra="wall.trapsT3" placeholder="0"></label>
+            <label>T2 Traps<input inputmode="numeric" data-extra="wall.trapsT2" placeholder="0"></label>
+            <label>T1 Traps<input inputmode="numeric" data-extra="wall.trapsT1" placeholder="0"></label>
+          </div>
         </div>
       </details>
-      <p class="muted small" style="margin-top:6px">Combat outcomes come from IGG's <code>BattleSimDll.dll</code> (via Manuel Varela's LordsSim wrapper) hosted on a dedicated server. Known engine limits: troop damage/damage-reduction are 0, hero ultra skill is not wired, castle level defaults to 25, and losses are totals (wounded/dead split is an OnlyLords UI estimate).</p>
+      <p class="muted small" style="margin-top:6px">Combat outcomes come from IGG's <code>BattleSimDll.dll</code> hosted on a dedicated server. Known engine limits: troop damage/damage-reduction are 0, hero ultra skill is not wired, castle level defaults to 25, and losses are totals (wounded/dead split is an OnlyLords UI estimate).</p>
     </div>
 
     <details class="card assumptions" id="assumptions">
@@ -184,7 +216,7 @@
       <h2>Calibration Log</h2>
       <p class="muted">Every real battle report you log here (next to what the simulator predicted) helps tune the model. Entries save in this browser. Export the JSON and send it over so we can fit the weights to real guild data.</p>
       <div class="row wrap">
-        <button id="calib-rescore" class="btn">↻ Re-score with current settings</button>
+        <button id="calib-rescore" class="btn">↻ Re-score with Legacy JS settings</button>
         <button id="calib-export" class="btn">⬇ Export JSON</button>
         <label class="btn file">⬆ Import JSON<input type="file" id="calib-import" accept="application/json,.json" hidden></label>
         <button id="calib-clear" class="btn ghost danger">Clear log</button>

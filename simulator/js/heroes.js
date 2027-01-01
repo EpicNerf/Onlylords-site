@@ -52,7 +52,7 @@
     'tracker', 'trickster', 'twilight_priestess', 'vengeful_centaur', 'watcher', 'witch_doll'
   ];
 
-  var ID_ALIASES = { the_big_guy: 'big_guy' };
+  var ID_ALIASES = { the_big_guy: 'big_guy', stellina: 'stellina_unicorno' };
 
   // Deployed combat Battle Skills only. Tactics, admin, trap, wall, counter, and
   // passive Blessing skills are omitted so they are not double-counted from Boost Info.
@@ -98,6 +98,8 @@
     mastercook: { id: 'mastercook', name: 'Mastercook', type: 'rng', skills: [skill('Ranged Max HP', 'typedHp'), skill('Army DEF', 'armyDef'), skill('Ranged ATK', 'typedAtk')] },
     prince_of_thieves: { id: 'prince_of_thieves', name: 'Prince of Thieves', type: 'inf', skills: [skill('Army DEF', 'armyDef'), skill('Army ATK', 'armyAtk')] },
     shape_shifter: { id: 'shape_shifter', name: 'Shape Shifter', type: 'cav', skills: [skill('Army Max HP', 'armyHp11k'), skill('Infantry ATK', 'typedAtk11k'), skill('Cavalry ATK', 'typedAtk11k')] },
+    pegasus: { id: 'pegasus', name: 'Pegasus', type: 'inf', skills: [skill('Army Max HP', 'armyHp'), skill('Infantry DEF', 'typedDef'), skill('Infantry ATK', 'typedAtk')] },
+    stellina_unicorno: { id: 'stellina_unicorno', name: 'Stellina Unicorno™', type: 'cav', skills: [skill('Cavalry Max HP', 'typedHp'), skill('Army DEF', 'armyDef'), skill('Cavalry ATK', 'typedAtk')] },
     snail_princess: { id: 'snail_princess', name: 'Snail Princess', type: 'rng', skills: [skill('Ranged ATK', 'typedAtk')] },
     steambot: { id: 'steambot', name: 'Steambot', type: 'cav', skills: [skill('Cavalry Max HP', 'typedHp'), skill('Cavalry DEF', 'typedDef'), skill('Cavalry ATK', 'typedAtk')] },
     twilight_priestess: { id: 'twilight_priestess', name: 'Twilight Priestess', type: 'inf', skills: [skill('Infantry Max HP', 'typedHp'), skill('Infantry DEF', 'typedDef'), skill('Infantry ATK', 'typedAtk')] },
@@ -433,10 +435,21 @@
     return parsed ? parsed - 1 : 0;
   }
 
+  // Live BattleSimDll treats hero grade 0 the same as Common/White (s=1), not Gold.
+  // Scout grade 0 is kept as unknown and ranked at that Common skill table.
+  function battleSimGrade(hero) {
+    if (!hero) return 5;
+    if (hero.gradeUnknown || num(hero.grade) <= 0) return 1;
+    var parsed = parseGradeNumber(hero.grade);
+    if (parsed == null) parsed = parseGradeNumber(hero.gradeName);
+    return parsed || 5;
+  }
+
+  // Scout scans often save hero level as 0 when level was not read.
+  // BattleSimDll ignores hero level (uses hero ID + grade only), so a saved level of 0
+  // must not turn deployed hero skills off. Saved hero.level is preserved untouched.
   function heroSkillsActive(hero) {
-    if (!hero) return false;
-    if (hero.level != null && num(hero.level) <= 0) return false;
-    return true;
+    return !!hero;
   }
 
   function heroSkillBonuses(hero) {
@@ -484,11 +497,13 @@
     var cat = HERO_CATALOG[id];
     var grade = parseGradeNumber(raw.grade);
     if (grade == null) grade = parseGradeNumber(raw.gradeName);
+    var gradeUnknown = !!(raw.gradeUnknown || (grade == null && raw.grade != null && num(raw.grade) === 0));
     var hero = {
       id: id,
       name: raw.name ? String(raw.name) : (cat ? cat.name : id),
       type: raw.type || (cat ? cat.type : ''),
-      grade: grade != null ? grade : 5,
+      grade: gradeUnknown ? 0 : (grade != null ? grade : 5),
+      gradeUnknown: gradeUnknown,
       level: raw.level != null ? Math.max(0, Math.round(num(raw.level))) : 60
     };
     var armRaw = heroArmamentRaw(raw);
@@ -606,20 +621,121 @@
   function simulateWithLineup(input, heroes, opts) {
     var E = engine();
     if (!E) throw new Error('battle-engine.js is required');
-    var copy = clone(input || {});
-    copy.attacker = copy.attacker || {};
-    var applied = applyLineupToStats(copy.attacker.stats, heroes, opts);
-    copy.attacker.stats = applied.stats;
-    var result = E.simulate(copy);
+    var src = input || {};
+    var attIn = src.attacker || {};
+    var applied = applyLineupToStats(attIn.stats, heroes, opts);
+    var simIn = {
+      attacker: { troops: attIn.troops, formation: attIn.formation, stats: applied.stats },
+      defender: src.defender,
+      params: src.params
+    };
+    var result = E.simulate(simIn);
     result.lineupBonuses = applied.bonuses;
     result.effectiveAttacker = effectiveFromStats(applied.stats);
     return result;
+  }
+
+  var WONDER_EXCLUDED_IDS = { don_guapo: true };
+
+  function activeTroopTypes(troops) {
+    var counts = { inf: 0, rng: 0, cav: 0, siege: 0 };
+    var total = 0;
+    if (troops && typeof troops === 'object') {
+      TYPES.forEach(function (ty) {
+        var row = troops[ty];
+        var sum = 0;
+        if (row && typeof row === 'object') {
+          Object.keys(row).forEach(function (tier) { sum += Math.max(0, num(row[tier])); });
+        }
+        counts[ty] = sum;
+        total += sum;
+      });
+    }
+    var shares = { inf: 0, rng: 0, cav: 0, siege: 0 };
+    var active = { inf: false, rng: false, cav: false, siege: false };
+    var minShare = 0.01;
+    TYPES.forEach(function (ty) {
+      shares[ty] = total > 0 ? counts[ty] / total : 0;
+    });
+    var anyMeaningful = TYPES.some(function (ty) { return shares[ty] >= minShare; });
+    TYPES.forEach(function (ty) {
+      // Cav-blast presets keep 5 T1 Inf/Rng buffers. Those tokens must not make
+      // off-type heroes such as Tracker look realistic on a Cavalry rally.
+      active[ty] = anyMeaningful ? shares[ty] >= minShare : counts[ty] > 0;
+    });
+    return { counts: counts, total: total, shares: shares, active: active };
+  }
+
+  function heroRealisticCheck(hero, opts) {
+    opts = opts || {};
+    if (!hero) return { realistic: false, hardExcluded: true, reason: 'missing hero' };
+    var mode = opts.mode || 'campo';
+    if (mode === 'wonder' && WONDER_EXCLUDED_IDS[hero.id]) {
+      return { realistic: false, hardExcluded: true, reason: 'excluded in wonder fights' };
+    }
+    var cat = lookupCatalog(hero);
+    var hasExplicitSkills = Array.isArray(hero.skills);
+    if (!cat && !hasExplicitSkills) {
+      return { realistic: true, hardExcluded: false, reason: '' };
+    }
+    var rawSkills = hasExplicitSkills ? hero.skills : (cat ? cat.skills : []);
+    var combatSkills = [];
+    (rawSkills || []).forEach(function (sk) {
+      var parsed = parseCombatLabel(sk && (sk.stat || sk.label));
+      if (parsed) combatSkills.push(parsed);
+    });
+    if (!combatSkills.length) {
+      return { realistic: false, hardExcluded: false, reason: 'no deployed rally combat skills' };
+    }
+    var hasArmy = combatSkills.some(function (s) { return s.scope === 'army'; });
+    var nonSiege = combatSkills.filter(function (s) { return s.scope !== 'siege'; });
+    var troopInfo = activeTroopTypes(opts.attackerTroops);
+    if (!nonSiege.length && (!troopInfo.total || !troopInfo.active.siege)) {
+      return { realistic: false, hardExcluded: false, reason: 'siege-only skills' };
+    }
+    if (!hasArmy && combatSkills.length < 2) {
+      return { realistic: false, hardExcluded: false, reason: 'single typed combat skill only' };
+    }
+    if (troopInfo.total > 0 && !hasArmy) {
+      var matchesTroops = combatSkills.some(function (s) { return !!troopInfo.active[s.scope]; });
+      if (!matchesTroops) {
+        return { realistic: false, hardExcluded: false, reason: 'off-type skills for attacking troops' };
+      }
+    }
+    return { realistic: true, hardExcluded: false, reason: '' };
+  }
+
+  function isRealisticRallyHero(hero, opts) {
+    return heroRealisticCheck(hero, opts).realistic;
+  }
+
+  function filterRealisticRoster(heroes, opts) {
+    opts = opts || {};
+    var list = (heroes || []).filter(Boolean);
+    var nonHard = list.filter(function (h) {
+      if (opts.allowWonderExcluded) return true;
+      return !heroRealisticCheck(h, opts).hardExcluded;
+    });
+    if (opts.realistic === false) return nonHard;
+    var realistic = nonHard.filter(function (h) { return heroRealisticCheck(h, opts).realistic; });
+    var needed = Math.min(LINEUP_SIZE, nonHard.length);
+    return realistic.length >= needed ? realistic : nonHard;
   }
 
   function heroContributionScore(hero, opts) {
     var b = emptyBonuses();
     if (!(opts && (opts.includeHeroSkills === false || opts.boostInfoIncludesHeroSkills))) addBonuses(b, heroSkillBonuses(hero));
     addBonuses(b, heroArmamentBonuses(hero));
+    var troopInfo = activeTroopTypes(opts && opts.attackerTroops);
+    if (troopInfo.total > 0) {
+      var score = b.army.atk * 4 + b.army.def * 2 + b.army.hp * 2;
+      TYPES.forEach(function (ty) {
+        var share = troopInfo.shares[ty];
+        if (!share) return;
+        score += share * (b.typed[ty].atk * 4 + b.typed[ty].hp * 1.6 + b.typed[ty].def * 1.4);
+      });
+      return score;
+    }
     return b.army.atk * 4 + b.army.def * 2 + b.army.hp * 2 +
       b.typed.cav.atk * 3 + b.typed.inf.atk * 2 + b.typed.rng.atk * 2 + b.typed.siege.atk +
       b.typed.cav.hp + b.typed.cav.def + b.typed.inf.hp + b.typed.rng.hp;
@@ -639,19 +755,39 @@
     return out;
   }
 
-  function lineupResultScore(result) {
+  function lineupResultScore(result, shares) {
     var win = result.winner === 'attacker' ? 1 : 0;
-    return win * 1e12 + result.defender.losses.total * 1e3 - result.attacker.losses.total + (result.effectiveAttacker && result.effectiveAttacker.cav ? result.effectiveAttacker.cav.atk : 0);
+    var tieAtk = 0;
+    if (result.effectiveAttacker) {
+      if (shares && (shares.inf || shares.rng || shares.cav || shares.siege)) {
+        tieAtk = (shares.inf || 0) * (result.effectiveAttacker.inf ? result.effectiveAttacker.inf.atk : 0) +
+          (shares.rng || 0) * (result.effectiveAttacker.rng ? result.effectiveAttacker.rng.atk : 0) +
+          (shares.cav || 0) * (result.effectiveAttacker.cav ? result.effectiveAttacker.cav.atk : 0) +
+          (shares.siege || 0) * (result.effectiveAttacker.siege ? result.effectiveAttacker.siege.atk : 0);
+      } else if (result.effectiveAttacker.cav) {
+        tieAtk = result.effectiveAttacker.cav.atk;
+      }
+    }
+    return win * 1e12 + result.defender.losses.total * 1e3 - result.attacker.losses.total + (tieAtk * 1e-4);
   }
 
   /**
-   * Rank candidate 5-hero lineups.
-   * Small rosters: exhaustive battle-engine search.
-   * Larger rosters: keep the top heroes by combat contribution, then exhaust those.
+   * Rank candidate 5-hero lineups using the local Legacy JS engine (offline pre-screen).
+   * Filters to realistic rally heroes by default (and hard-excludes Don Guapo in wonder mode).
    */
   function suggestLineups(roster, input, opts) {
     opts = opts || {};
-    var heroes = (roster || []).map(normalizeHero).filter(Boolean);
+    var mode = opts.mode || 'campo';
+    var filterOpts = {
+      mode: mode,
+      attackerTroops: opts.attackerTroops || (input && input.attacker && input.attacker.troops),
+      realistic: opts.realistic !== false,
+      allowWonderExcluded: !!opts.allowWonderExcluded,
+      includeHeroSkills: opts.includeHeroSkills,
+      boostInfoIncludesHeroSkills: opts.boostInfoIncludesHeroSkills
+    };
+    var normalized = (roster || []).map(normalizeHero).filter(Boolean);
+    var heroes = filterRealisticRoster(normalized, filterOpts);
     var k = Math.min(LINEUP_SIZE, heroes.length);
     if (!k) return [];
     var byId = {};
@@ -660,26 +796,301 @@
     var pool = ids;
     var exhaustiveLimit = opts.exhaustiveLimit || 12;
     if (ids.length > exhaustiveLimit) {
-      pool = heroes.slice().sort(function (a, b) { return heroContributionScore(b, opts) - heroContributionScore(a, opts); }).slice(0, exhaustiveLimit).map(function (h) { return h.id; });
+      pool = heroes.slice().sort(function (a, b) { return heroContributionScore(b, filterOpts) - heroContributionScore(a, filterOpts); }).slice(0, exhaustiveLimit).map(function (h) { return h.id; });
     }
+    var E = engine();
+    if (!E) throw new Error('battle-engine.js is required');
+    var includeSkills = opts.includeHeroSkills !== false && !opts.boostInfoIncludesHeroSkills;
+    var bonusById = {};
+    pool.forEach(function (id) {
+      var b = emptyBonuses();
+      var hero = byId[id];
+      if (includeSkills) addBonuses(b, heroSkillBonuses(hero));
+      addBonuses(b, heroArmamentBonuses(hero));
+      bonusById[id] = b;
+    });
+    var src = input || {};
+    var attIn = src.attacker || {};
+    var baseStats = normalizeStats(attIn.stats);
+    var hasTroop = activeTroopTypes(attIn.troops).counts;
+    var simCache = Object.create(null);
     var combos = combinations(pool, Math.min(k, pool.length));
+    var bA = baseStats.army, bI = baseStats.typed.inf, bR = baseStats.typed.rng, bC = baseStats.typed.cav, bS = baseStats.typed.siege;
     var ranked = combos.map(function (combo) {
-      var selected = combo.map(function (id) { return byId[id]; });
-      var result = simulateWithLineup(input, selected, opts);
+      var selected = new Array(combo.length);
+      var aa = 0, ad = 0, ah = 0;
+      var ia = 0, id_ = 0, ih = 0;
+      var ra = 0, rd = 0, rh = 0;
+      var ca = 0, cd = 0, ch = 0;
+      var sa = 0, sd = 0, sh = 0;
+      for (var i = 0; i < combo.length; i++) {
+        var cid = combo[i];
+        selected[i] = byId[cid];
+        var hb = bonusById[cid];
+        aa += hb.army.atk; ad += hb.army.def; ah += hb.army.hp;
+        ia += hb.typed.inf.atk; id_ += hb.typed.inf.def; ih += hb.typed.inf.hp;
+        ra += hb.typed.rng.atk; rd += hb.typed.rng.def; rh += hb.typed.rng.hp;
+        ca += hb.typed.cav.atk; cd += hb.typed.cav.def; ch += hb.typed.cav.hp;
+        sa += hb.typed.siege.atk; sd += hb.typed.siege.def; sh += hb.typed.siege.hp;
+      }
+      var bonuses = {
+        army: { atk: aa, def: ad, hp: ah },
+        typed: {
+          inf: { atk: ia, def: id_, hp: ih },
+          rng: { atk: ra, def: rd, hp: rh },
+          cav: { atk: ca, def: cd, hp: ch },
+          siege: { atk: sa, def: sd, hp: sh }
+        },
+        ignored: []
+      };
+      var tAa = bA.atk + aa, tAd = bA.def + ad, tAh = bA.hp + ah;
+      var effInf = { atk: tAa + bI.atk + ia, def: tAd + bI.def + id_, hp: tAh + bI.hp + ih };
+      var effRng = { atk: tAa + bR.atk + ra, def: tAd + bR.def + rd, hp: tAh + bR.hp + rh };
+      var effCav = { atk: tAa + bC.atk + ca, def: tAd + bC.def + cd, hp: tAh + bC.hp + ch };
+      var effSiege = { atk: tAa + bS.atk + sa, def: tAd + bS.def + sd, hp: tAh + bS.hp + sh };
+      var eff = { inf: effInf, rng: effRng, cav: effCav, siege: effSiege };
+      var key = (hasTroop.inf ? effInf.atk + ',' + effInf.def + ',' + effInf.hp : '') + '|' +
+        (hasTroop.rng ? effRng.atk + ',' + effRng.def + ',' + effRng.hp : '') + '|' +
+        (hasTroop.cav ? effCav.atk + ',' + effCav.def + ',' + effCav.hp : '') + '|' +
+        (hasTroop.siege ? effSiege.atk + ',' + effSiege.def + ',' + effSiege.hp : '');
+      var baseRes = simCache[key];
+      if (!baseRes) {
+        var appliedStats = {
+          army: { atk: tAa, def: tAd, hp: tAh },
+          typed: {
+            inf: { atk: bI.atk + ia, def: bI.def + id_, hp: bI.hp + ih },
+            rng: { atk: bR.atk + ra, def: bR.def + rd, hp: bR.hp + rh },
+            cav: { atk: bC.atk + ca, def: bC.def + cd, hp: bC.hp + ch },
+            siege: { atk: bS.atk + sa, def: bS.def + sd, hp: bS.hp + sh }
+          }
+        };
+        baseRes = E.simulate({
+          attacker: { troops: attIn.troops, formation: attIn.formation, stats: appliedStats },
+          defender: src.defender,
+          params: src.params
+        });
+        simCache[key] = baseRes;
+      }
+      var result = Object.assign({}, baseRes, { lineupBonuses: bonuses, effectiveAttacker: eff });
       return {
         ids: combo,
         heroes: selected,
         names: selected.map(function (h) { return h.name; }),
         result: result,
         score: lineupResultScore(result),
-        effectiveCavAtk: result.effectiveAttacker.cav.atk,
+        effectiveCavAtk: eff.cav.atk,
         defenderLosses: result.defender.losses.total,
         attackerLosses: result.attacker.losses.total,
-        verdict: result.verdict
+        verdict: result.verdict,
+        engine: 'Legacy JS',
+        mode: mode,
+        hasGradeUnknown: selected.some(function (h) { return !!h.gradeUnknown; })
       };
     });
     ranked.sort(function (a, b) { return b.score - a.score; });
     return ranked;
+  }
+
+  /**
+   * Rank top realistic 5-hero candidates directly through IGG BattleSimDll.
+   * Uses suggestLineups() as a realistic candidate generator, then evaluates the top N
+   * candidates against BattleSimDll with Armaments baked into attacker stats only.
+   */
+  async function rankLineupsWithBattleSim(roster, input, simClient, simOpts, heroOpts) {
+    if (!simClient || typeof simClient.simulateRemote !== 'function') {
+      throw new Error('BattleSimDll client is required');
+    }
+    simOpts = simOpts || {};
+    heroOpts = heroOpts || {};
+    var mode = simOpts.mode || heroOpts.mode || 'campo';
+    var preOpts = clone(heroOpts);
+    preOpts.mode = mode;
+    // Always include hero skills during offline pre-screening so turning off passive skill
+    // double-counting does not collapse all zero-armament combos to equal scores before DLL eval.
+    preOpts.includeHeroSkills = true;
+    preOpts.boostInfoIncludesHeroSkills = false;
+    var troopShares = activeTroopTypes(heroOpts.attackerTroops || (input && input.attacker && input.attacker.troops)).shares;
+    var candidates = suggestLineups(roster, input, preOpts);
+    // The offline Legacy JS pre-screen orders candidates differently from BattleSimDll: with 15 candidates
+    // the DLL-best lineup was missed (e.g. pre-screen position 66 of 126 on a 424 Wonder test).
+    // Evaluate up to 80 pre-screened candidates by default (~4 s locally) unless the caller sets a limit.
+    var maxCandidates = Math.max(1, Math.min(candidates.length, heroOpts.maxDllCandidates || 80));
+    var toEval = candidates.slice(0, maxCandidates);
+    if (!toEval.length) return { engine: 'BattleSimDll', mode: mode, evaluatedCount: 0, ranked: [] };
+
+    var baseStats = normalizeStats(input && input.attacker && input.attacker.stats);
+    var concurrency = Math.max(1, Math.min(6, heroOpts.concurrency || 5));
+    var results = new Array(toEval.length);
+    var cursor = 0;
+
+    async function worker() {
+      while (cursor < toEval.length) {
+        var idx = cursor++;
+        var cand = toEval[idx];
+        var attStats = attackerStatsForBattleSim(baseStats, cand.heroes);
+        var eff = effectiveFromStats(attStats);
+        var simInput = clone(input || {});
+        simInput.attacker = simInput.attacker || {};
+        simInput.attacker.stats = attStats;
+        var callOpts = clone(simOpts);
+        callOpts.mode = mode;
+        callOpts.attacker = callOpts.attacker || {};
+        callOpts.attacker.heroes = cand.heroes.map(function (h) {
+          return { slug: h.id, name: h.name, grade: battleSimGrade(h) };
+        });
+        var res = await simClient.simulateRemote(simInput, callOpts);
+        var r = res.result;
+        r.effectiveAttacker = eff;
+        results[idx] = {
+          ids: cand.ids.slice(),
+          heroes: cand.heroes,
+          names: cand.names.slice(),
+          result: r,
+          score: lineupResultScore(r, troopShares),
+          effectiveCavAtk: eff.cav ? eff.cav.atk : 0,
+          defenderLosses: r.defender.losses.total,
+          attackerLosses: r.attacker.losses.total,
+          verdict: r.verdict,
+          engine: 'BattleSimDll',
+          mode: r.mode || mode,
+          seed: r.seed,
+          hasGradeUnknown: cand.hasGradeUnknown
+        };
+      }
+    }
+
+    var workers = [];
+    for (var w = 0; w < Math.min(concurrency, toEval.length); w++) workers.push(worker());
+    await Promise.all(workers);
+
+    results.sort(function (a, b) { return b.score - a.score; });
+    return {
+      engine: 'BattleSimDll',
+      mode: mode,
+      evaluatedCount: results.length,
+      ranked: results
+    };
+  }
+
+
+  function hasBoostStats(stats) {
+    if (!stats || typeof stats !== 'object') return false;
+    var s = normalizeStats(stats);
+    if (num(s.army.atk) > 0 || num(s.army.def) > 0 || num(s.army.hp) > 0) return true;
+    var keys = ['inf', 'rng', 'cav', 'siege'];
+    for (var i = 0; i < keys.length; i++) {
+      var t = s.typed[keys[i]];
+      if (t && (num(t.atk) > 0 || num(t.def) > 0 || num(t.hp) > 0)) return true;
+    }
+    return false;
+  }
+
+  function rallyCombatTotal(bonuses) {
+    if (!bonuses) return 0;
+    var sum = num(bonuses.army && bonuses.army.atk) + num(bonuses.army && bonuses.army.def) + num(bonuses.army && bonuses.army.hp);
+    ['inf', 'rng', 'cav'].forEach(function (ty) {
+      var t = bonuses.typed && bonuses.typed[ty];
+      if (t) sum += num(t.atk) + num(t.def) + num(t.hp);
+    });
+    return roundStat(sum);
+  }
+
+  function formatBonusSummary(bonuses) {
+    if (!bonuses) return '';
+    var parts = [];
+    function push(label, val) {
+      var n = roundStat(val);
+      if (n > 0) parts.push(label + ' +' + roundPct(n) + '%');
+    }
+    if (bonuses.army) {
+      push('Army ATK', bonuses.army.atk);
+      push('Army DEF', bonuses.army.def);
+      push('Army HP', bonuses.army.hp);
+    }
+    var labels = { inf: 'Inf', rng: 'Rng', cav: 'Cav', siege: 'Siege' };
+    ['inf', 'rng', 'cav', 'siege'].forEach(function (ty) {
+      var t = bonuses.typed && bonuses.typed[ty];
+      if (!t) return;
+      push(labels[ty] + ' ATK', t.atk);
+      push(labels[ty] + ' DEF', t.def);
+      push(labels[ty] + ' HP', t.hp);
+    });
+    return parts.join(' · ');
+  }
+
+  function heroArmamentStatus(hero) {
+    if (!hero || !hero.armament) {
+      return { state: 'missing', combatTotal: 0, summary: '', bonuses: emptyBonuses(), ignoredCount: 0 };
+    }
+    var b = heroArmamentBonuses(hero);
+    var total = rallyCombatTotal(b);
+    var summary = formatBonusSummary(b);
+    var ignoredCount = (b.ignored || []).length;
+    return {
+      state: total > 0 ? 'combat' : 'non_combat',
+      combatTotal: total,
+      summary: summary,
+      bonuses: b,
+      ignoredCount: ignoredCount
+    };
+  }
+
+  function inspectProfile(profile) {
+    var heroes = (profile && Array.isArray(profile.heroes)) ? profile.heroes : [];
+    var withArmamentCount = 0;
+    var withCombatArmamentCount = 0;
+    var nonCombatOnlyHeroes = [];
+    var missingArmamentHeroes = [];
+    var gradeZeroHeroes = [];
+    var levelZeroCount = 0;
+    heroes.forEach(function (h) {
+      if (!h) return;
+      if (h.gradeUnknown || num(h.grade) === 0) gradeZeroHeroes.push(h.name || h.id);
+      if (num(h.level) === 0) levelZeroCount++;
+      var st = heroArmamentStatus(h);
+      if (st.state === 'missing') {
+        missingArmamentHeroes.push(h.name || h.id);
+      } else {
+        withArmamentCount++;
+        if (st.state === 'combat') withCombatArmamentCount++;
+        else nonCombatOnlyHeroes.push(h.name || h.id);
+      }
+    });
+    return {
+      heroCount: heroes.length,
+      withArmamentCount: withArmamentCount,
+      withCombatArmamentCount: withCombatArmamentCount,
+      nonCombatOnlyHeroes: nonCombatOnlyHeroes,
+      missingArmamentHeroes: missingArmamentHeroes,
+      gradeZeroHeroes: gradeZeroHeroes,
+      levelZeroCount: levelZeroCount,
+      hasBoostStats: hasBoostStats(profile && profile.stats)
+    };
+  }
+
+  function selectDefaultLineup(roster, existingLineup, opts) {
+    var list = Array.isArray(roster) ? roster : [];
+    var ids = list.map(function (h) { return h.id; });
+    var next = [];
+    (existingLineup || []).forEach(function (id) {
+      if (id && ids.indexOf(id) >= 0 && next.indexOf(id) < 0) next.push(id);
+    });
+    var ranked = list.map(function (h, idx) {
+      var st = heroArmamentStatus(h);
+      var realistic = isRealisticRallyHero(h, opts) ? 1 : 0;
+      return { id: h.id, realistic: realistic, rank: st.state === 'combat' ? 2 : st.state === 'non_combat' ? 1 : 0, combatTotal: st.combatTotal, idx: idx };
+    });
+    ranked.sort(function (a, b) {
+      if (b.rank !== a.rank) return b.rank - a.rank;
+      if (b.realistic !== a.realistic) return b.realistic - a.realistic;
+      if (b.combatTotal !== a.combatTotal) return b.combatTotal - a.combatTotal;
+      return a.idx - b.idx;
+    });
+    ranked.forEach(function (r) {
+      if (next.length < LINEUP_SIZE && next.indexOf(r.id) < 0) next.push(r.id);
+    });
+    while (next.length < LINEUP_SIZE) next.push('');
+    return next.slice(0, LINEUP_SIZE);
   }
 
   function defaultRallyState() {
@@ -690,7 +1101,8 @@
       boostInfoIncludesHeroSkills: false,
       editingHeroId: '',
       importedAt: '',
-      source: ''
+      source: '',
+      statsSkippedZero: false
     };
   }
 
@@ -714,8 +1126,14 @@
     parseBoostInfoStats: parseBoostInfoStats,
     normalizeHero: normalizeHero,
     lookupCatalog: lookupCatalog,
+    battleSimGrade: battleSimGrade,
+    heroSkillsActive: heroSkillsActive,
     heroSkillBonuses: heroSkillBonuses,
     heroArmamentBonuses: heroArmamentBonuses,
+    WONDER_EXCLUDED_IDS: WONDER_EXCLUDED_IDS,
+    heroRealisticCheck: heroRealisticCheck,
+    isRealisticRallyHero: isRealisticRallyHero,
+    filterRealisticRoster: filterRealisticRoster,
     lineupHeroes: lineupHeroes,
     lineupBonuses: lineupBonuses,
     applyBonusesToStats: applyBonusesToStats,
@@ -729,8 +1147,15 @@
     profileToHash: profileToHash,
     simulateWithLineup: simulateWithLineup,
     suggestLineups: suggestLineups,
+    rankLineupsWithBattleSim: rankLineupsWithBattleSim,
     defaultRallyState: defaultRallyState,
-    heroContributionScore: heroContributionScore
+    heroContributionScore: heroContributionScore,
+    hasBoostStats: hasBoostStats,
+    rallyCombatTotal: rallyCombatTotal,
+    formatBonusSummary: formatBonusSummary,
+    heroArmamentStatus: heroArmamentStatus,
+    inspectProfile: inspectProfile,
+    selectDefaultLineup: selectDefaultLineup
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

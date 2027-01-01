@@ -1,6 +1,6 @@
 # OnlyLords — Nerf'd Warbook · Rally Simulator
 
-Static web app for Lords Mobile rally planning. Mobile-first dark UI. Combat outcomes default to IGG `BattleSimDll.dll` through Manuel Varela's LordsSim wrapper, hosted at `https://onlylords-sim-engine.fly.dev`. The old JS model remains an explicitly labeled offline estimate. Phase 2 adds Eric's 2026 leader-deployed stat presets, the 569 and 20/30/50 ratio presets, and an attacker wounded/dead estimate.
+Static web app for Lords Mobile rally planning. Mobile-first dark UI. Combat outcomes default to IGG `BattleSimDll.dll`, hosted at `https://onlylords-sim-engine.fly.dev`. The old JS model remains an explicitly labeled offline estimate. Phase 2 adds Nerf's 2026 leader-deployed stat presets, the 569 and 20/30/50 ratio presets, and an attacker wounded/dead estimate.
 
 ## Open it
 - **GitHub Pages:** this folder is `simulator/` in `EpicNerf/Onlylords-site` → `https://epicnerf.github.io/Onlylords-site/simulator/`, linked from the welcome page. Paths are relative (`./styles.css`, `./js/…`, `./assets/…`) so they resolve under the `/Onlylords-site/simulator/` subpath.
@@ -19,7 +19,7 @@ The root `index.html` welcome page is unchanged.
 | `assets/` | Nerf'd Warbook logo and banner, sized for the simulator header. |
 | `tests/battle-engine.test.mjs` | Node tests (`npm test`). |
 | `tests/lords-sim-client.test.mjs` | Maps the December 24 field-fight inputs to BattleSimDll and converts the known loss totals. |
-| `tests/heroes-armaments.test.mjs` | Scout profile import, Armament totals, Eric’s mix-hero scenario, lineup optimizer, and BattleSimDll attacker stats from imported per-hero Armaments. |
+| `tests/heroes-armaments.test.mjs` | Scout profile import, Armament totals, Nerf’s mix-hero scenario, lineup optimizer, and BattleSimDll attacker stats from imported per-hero Armaments. |
 | `scripts/build-standalone.js` | Rebuilds the single-file HTML (`npm run build`). |
 
 ## Verified facts the engine uses
@@ -34,7 +34,9 @@ The root `index.html` welcome page is unchanged.
 ## Combat engine
 The Simulator tab defaults to the live BattleSimDll server. If that server fails, the page shows an error and does not silently substitute the old JS formula. Choose **Legacy JS estimate (offline, not IGG)** to run the previous model on purpose.
 
-Scout profile import (paste, `.json` upload, or `#profile=` link) keeps each hero’s Armament. For BattleSimDll, attacker stats are Boost Info plus the Armament totals of the five selected lineup heroes. Hero battle-skill percentages are not added on that path, because the live engine applies IGG’s skill table itself. Defender heroes are not sent.
+Scout profile import (paste, `.json` upload, or `#profile=` link) keeps each hero’s Armament. For BattleSimDll, attacker stats are Boost Info plus the Armament totals of the five selected lineup heroes. Hero battle-skill percentages are not added on that path, because the live engine applies IGG’s skill table itself. Defender heroes can be entered in BattleSimDll extras and are sent to the live engine.
+
+Suggest best 5-hero lineup keeps realistic rally comps, hard-excludes Don Guapo on Wonder fights, and ranks the remaining candidates with BattleSimDll when that engine is selected. A saved hero level of 0 does not turn skills off. A saved grade of 0 is ranked as Common, matching live BattleSimDll, and is not treated as Gold. Don Guapo and Tracker stay selectable by hand.
 
 A saved Scout profile can be loaded by opening a simulator `#profile=` link that already contains the profile JSON. The public simulator does not fetch `https://onlylords-warbot-relay.fly.dev/api/profile` and does not embed a guild room code.
 
